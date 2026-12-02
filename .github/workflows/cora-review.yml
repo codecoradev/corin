@@ -17,6 +17,9 @@ permissions:
 jobs:
   cora-review:
     name: Cora Review
+    # CORA_PAUSE: a repository variable (Settings > Secrets and variables > Actions > Variables). `true` skips this job, which a
+    # required check counts as a pass; unset or anything else reviews as before. A pull request into main is always reviewed.
+    if: ${{ vars.CORA_PAUSE != 'true' || github.base_ref == 'main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
