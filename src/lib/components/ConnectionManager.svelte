@@ -220,11 +220,18 @@
     }
   }
 
-  /** Local (loopback) vs remote (cloud/VPS) — mirrors Rust `is_remote_url`. */
+  /** Local (loopback) vs remote (cloud/VPS) — mirrors Rust `is_remote_url`:
+   *  no http(s) scheme or empty host ⇒ local. */
   function isRemoteUrl(url: string): boolean {
     const rest = url.replace(/^https?:\/\//, '');
+    if (rest === url) return false; // no scheme → local (Rust strip_prefix fails)
     const host = rest.split(/[/:]/)[0];
-    return host !== '127.0.0.1' && host !== 'localhost' && host !== '0.0.0.0';
+    return (
+      host !== '' &&
+      host !== '127.0.0.1' &&
+      host !== 'localhost' &&
+      host !== '0.0.0.0'
+    );
   }
 
   // Product icon as a Lucide component (replaces emoji 🔮/📦).

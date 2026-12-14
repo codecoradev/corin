@@ -52,8 +52,14 @@
 
   function isLocalUrl(url: string): boolean {
     const rest = url.replace(/^https?:\/\//, '');
+    if (rest === url) return true; // no scheme → local (mirrors Rust)
     const host = rest.split(/[/:]/)[0];
-    return host === '127.0.0.1' || host === 'localhost' || host === '0.0.0.0';
+    return (
+      host === '127.0.0.1' ||
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === ''
+    );
   }
 
   function closeOnOutside(e: MouseEvent) {
