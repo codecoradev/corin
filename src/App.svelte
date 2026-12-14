@@ -56,9 +56,9 @@
   // Backend switched (primary change / reconnect / disconnect) — remount the
   // active view so its data refetches from the new backend immediately
   // instead of showing the previous backend's rows until manual navigation.
-  $effect(() => {
-    if (capabilities().epoch > 0) refreshKey++;
-  });
+  // Derived (not an effect writing state): `refreshKey++` inside $effect
+  // read+writes the same signal → effect_update_depth_exceeded loop (#371).
+  const viewEpoch = $derived(capabilities().epoch);
 
   async function initDataDir() {
     try {

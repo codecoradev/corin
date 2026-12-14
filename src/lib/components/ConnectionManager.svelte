@@ -4,6 +4,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { connection, type HealthInfo } from '../ts/ipc';
   import { getConnectionsStore } from '../stores/connections.svelte';
+  import { open as shellOpen } from '@tauri-apps/plugin-shell';
   import type { Component } from 'svelte';
   import {
     Database,
@@ -75,7 +76,18 @@
     try {
       const result = await store.reconnect(id);
       healthResults = { ...healthResults, [id]: result };
-      toast.success('Reconnected');
+      if (result.success) {
+        // First authed success after a 401 (or any prior failure) — tell the
+        // user the token works (#373).
+        const before = connections.find((c) => c.id === id);
+        if (before && before.status === 'unauthorized') {
+          toast.success(`Connected to ${before.name} — token works`);
+        } else {
+          toast.success('Reconnected');
+        }
+      } else {
+        toast.error(`Reconnect failed: ${result.error ?? 'unreachable'}`);
+      }
     } catch (e) {
       toast.error(`Reconnect failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -234,6 +246,24 @@
     );
   }
 
+  /**
+   * Open the token-management page for a remote backend (#373).
+   * Derives the portal origin from the connection URL; uteke-cloud serves
+   * its keys UI under /keys. Local servers don't need tokens.
+   */
+  async function openTokenPortal(url: string): Promise<void> {
+    const m = /^https?:\/\/[^/]+/.exec(url);
+    if (!m) {
+      toast.error('Add the server URL first');
+      return;
+    }
+    try {
+      await shellOpen(`${m[0]}/keys`);
+    } catch (e) {
+      toast.error(`Failed to open browser: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   // Product icon as a Lucide component (replaces emoji 🔮/📦).
   function productIcon(type: string): typeof Database {
     switch (type) {
@@ -280,6 +310,12 @@
       <label>
         Auth Token <span class="optional">(optional)</span>
         <input type="password" bind:value={addToken} placeholder="Bearer token for authenticated endpoints" />
+        {#if isRemoteUrl(addUrl)}
+          <span class="url-hint">
+            Cloud: create an API key in the portal, paste it here. Stored locally, sent as Authorization: Bearer.
+            <button class="link-btn" type="button" onclick={() => openTokenPortal(addUrl)}>Get token ↗</button>
+          </span>
+        {/if}
       </label>
       <div class="form-actions">
         <Button variant="primary" onclick={addConn}>Add Connection</Button>
@@ -473,6 +509,16 @@
     font-size: 0.72rem;
     opacity: 0.55;
     margin-top: 2px;
+  }
+  .link-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .error-banner {
     background: var(--color-red-bg);
