@@ -150,10 +150,13 @@
   </nav>
 
   <div class="nav-bottom">
-    <!-- Backend quick-switch pill (issue #372) -->
+    <!-- Backend pill (issue #372): single row for backend identity + health.
+         Replaces the old server-status row (dedup with the collapsed dot) —
+         health state lives on the dot, details on the tooltip. -->
     {#if primaryConn}
+      {@const multiple = connectionsStore.connections.length > 1}
       <div class="backend-wrap">
-        {#if switcherOpen}
+        {#if switcherOpen && multiple}
           <div class="backend-switcher" role="menu" aria-label="Switch backend">
             {#each connectionsStore.connections as c (c.id)}
               <button
@@ -163,7 +166,7 @@
                 disabled={switching !== null}
                 onclick={() => switchBackend(c.id)}
               >
-                {#if !isLocalUrl(c.url)}
+                {#if isLocalUrl(c.url)}
                   <Database size={13} strokeWidth={1.75} />
                 {:else}
                   <Cloud size={13} strokeWidth={1.75} />
@@ -180,14 +183,13 @@
         {/if}
         <button
           class="backend-pill"
-          class:expanded={!collapsed}
-          onclick={() => (switcherOpen = !switcherOpen)}
-          title={collapsed ? `Backend: ${primaryConn.name}` : 'Switch memory backend'}
-          aria-expanded={switcherOpen}
-          aria-haspopup="menu"
+          onclick={() => multiple && (switcherOpen = !switcherOpen)}
+          title={`Backend: ${primaryConn.name} · ${serverChecking ? 'checking' : serverOnline ? 'semantic search active' : 'uteke-serve offline'}`}
+          aria-expanded={switcherOpen && multiple}
+          aria-haspopup={multiple ? 'menu' : undefined}
         >
           <span class="backend-pill-icon">
-            {#if !isLocalUrl(primaryConn.url)}
+            {#if isLocalUrl(primaryConn.url)}
               <Database size={14} strokeWidth={1.75} />
             {:else}
               <Cloud size={14} strokeWidth={1.75} />
@@ -195,31 +197,13 @@
           </span>
           {#if !collapsed}
             <span class="backend-pill-label">{primaryConn.name}</span>
-            <ChevronUp size={13} strokeWidth={2} />
+            {#if multiple}
+              <ChevronUp size={13} strokeWidth={2} />
+            {/if}
           {:else}
             <span class="status-dot" class:online={serverOnline}></span>
           {/if}
         </button>
-      </div>
-    {/if}
-    {#if !collapsed}
-      <div class="server-status" class:online={serverOnline} class:offline={!serverOnline}>
-        <span class="status-dot"></span>
-        {#if serverChecking}
-          <span>Connecting...</span>
-        {:else if serverOnline}
-          <span>Semantic Search</span>
-        {:else}
-          <span>uteke-serve offline</span>
-        {/if}
-      </div>
-    {:else}
-      <div
-        class="server-status-collapsed"
-        class:online={serverOnline}
-        title={serverOnline ? 'Semantic search active' : 'uteke-serve offline'}
-      >
-        <span class="status-dot"></span>
       </div>
     {/if}
 
@@ -462,21 +446,6 @@
     flex-shrink: 0;
   }
 
-  .server-status {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 12px;
-    font-size: 0.75rem;
-    color: var(--text-muted);
-  }
-  .server-status.online { color: var(--green); }
-  .server-status.offline { color: var(--text-muted); }
-  .server-status-collapsed {
-    display: flex;
-    justify-content: center;
-    padding: 6px 0;
-  }
   /* 20px column so the label lines up with .nav-icon labels (12+20+10). */
   .status-dot {
     width: 20px;
@@ -493,7 +462,8 @@
     border-radius: 50%;
     background: var(--text-muted);
   }
-  .online .status-dot::before {
+  /* Online state via the class on the dot itself. */
+  .status-dot.online::before {
     background: var(--green);
     animation: pulse 2s infinite;
   }
