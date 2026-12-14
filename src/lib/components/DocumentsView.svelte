@@ -93,7 +93,6 @@
     { tag: tags.contentSeparator, color: OVERLAY },
     { tag: tags.list, color: BLUE },
   ]);
-
   // ─── Props ─────────────────────────────────────────────────────────
   // No props — documents are global since uteke v0.7.0 (#614).
 
