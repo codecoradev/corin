@@ -261,7 +261,7 @@
     -->
     <main class="main-content">
       <UpgradePrompt />
-      {#key activeView}
+      {#key [activeView, viewEpoch]}
         <div class="view-container" transition:fadeQuick>
           {#if activeView === 'dashboard'}
             {#key refreshKey}
