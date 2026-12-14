@@ -4,6 +4,7 @@
   import { kbdCombo } from '../utils/platform';
   import type { GraphData } from '../ts/types';
   import NamespaceFilter from './NamespaceFilter.svelte';
+  import { capabilities } from '../stores/capabilities.svelte';
   import { pickColor, buildTagEdges, NODE_COLORS as COLORS } from './graph/graph-utils.ts';
 
   interface Props {
@@ -702,6 +703,14 @@
 </script>
 
 <div class="graph-view">
+  {#if capabilities().caps && !capabilities().features?.graph}
+    <div class="graph-unsupported">
+      <p class="unsupported-title">Graph is not available on this backend</p>
+      <p class="unsupported-hint">
+        The connected server{capabilities().caps?.unauthorized ? ' rejected the request (check your token)' : ' does not expose the graph API'}. Switch to a local uteke connection in Settings → Connections.
+      </p>
+    </div>
+  {:else}
   <div class="graph-toolbar">
     {#if !loading && totalNodesShown > 0}
       <span class="graph-info">{totalNodesShown} node{totalNodesShown === 1 ? '' : 's'} · {totalEdgesShown} edge{totalEdgesShown === 1 ? '' : 's'}</span>
@@ -746,9 +755,30 @@
       </div>
     {/if}
   </div>
+  {/if}
 </div>
 
 <style>
+  .graph-unsupported {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    text-align: center;
+    padding: 24px;
+  }
+  .unsupported-title {
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .unsupported-hint {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    max-width: 420px;
+  }
   .graph-view { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; }
   .graph-btn {
     padding: 4px 10px;

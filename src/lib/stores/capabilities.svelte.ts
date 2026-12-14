@@ -1,0 +1,105 @@
+// Backend capability store — per-connection feature flags from GET /routes.
+//
+// The route table is the only truth that separates uteke OSS from uteke
+// cloud (semver can't: same version, different feature set — issue #369).
+// Views read `caps` to gate Graph / dream / lifecycle / orphans / import /
+// consolidate surfaces instead of firing requests that 404.
+//
+// Cache + epoch: flags are cached for 60s; `bumpEpoch()` (wired into the
+// connections store's setPrimary/reconnect/disconnect) forces a re-fetch so
+// a backend switch is reflected without a view remount.
+
+import { connection, type BackendCapabilities } from '../ts/ipc';
+
+const TTL_MS = 60_000;
+
+let caps = $state<BackendCapabilities | null>(null);
+let loading = $state(false);
+let epoch = $state(0);
+let fetchedAt = 0;
+let inflight: Promise<BackendCapabilities | null> | null = null;
+
+/** Feature-flag view over one BackendCapabilities object. */
+export function featuresOf(c: BackendCapabilities) {
+  return {
+    graph: c.graph,
+    dream: c.dream,
+    lifecycle: c.lifecycle,
+    orphans: c.orphans,
+    import: c.import,
+    consolidate: c.consolidate,
+  } as const;
+}
+
+/** Feature flags of the active backend (null while unknown). */
+export interface CapabilitiesStore {
+  readonly caps: BackendCapabilities | null;
+  readonly loading: boolean;
+  /** Monotonic counter; bumps whenever the active backend may have changed. */
+  readonly epoch: number;
+  readonly features: {
+    graph: boolean;
+    dream: boolean;
+    lifecycle: boolean;
+    orphans: boolean;
+    import: boolean;
+    consolidate: boolean;
+  } | null;
+  refresh(force?: boolean): Promise<BackendCapabilities | null>;
+  bumpEpoch(): void;
+}
+
+export function getCapabilitiesStore(): CapabilitiesStore {
+  /** Fetch (or reuse cached) flags of the active backend. */
+  async function refresh(force = false): Promise<BackendCapabilities | null> {
+    if (!force && caps && Date.now() - fetchedAt < TTL_MS) return caps;
+    if (inflight) return inflight;
+    loading = true;
+    inflight = connection
+      .backendCapabilities()
+      .then((next) => {
+        caps = next;
+        fetchedAt = Date.now();
+        return next;
+      })
+      .catch(() => null)
+      .finally(() => {
+        loading = false;
+        inflight = null;
+      });
+    return inflight;
+  }
+
+  /** Backend changed (primary switch / reconnect / disconnect) — refetch. */
+  function bumpEpoch() {
+    epoch++;
+    fetchedAt = 0;
+    void refresh(true);
+  }
+
+  return {
+    get caps() {
+      return caps;
+    },
+    get loading() {
+      return loading;
+    },
+    get epoch() {
+      return epoch;
+    },
+    refresh,
+    bumpEpoch,
+    /** Feature flags of the active backend (null while unknown). */
+    get features() {
+      return caps ? featuresOf(caps) : null;
+    },
+  };
+}
+
+let singleton: CapabilitiesStore | null = null;
+
+/** App-wide singleton — views share one cache/epoch. */
+export function capabilities(): CapabilitiesStore {
+  singleton ??= getCapabilitiesStore();
+  return singleton;
+}

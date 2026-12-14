@@ -4,15 +4,6 @@
   import { docs } from '../ts/ipc';
   import { kbdCombo } from '../utils/platform';
   import type { DocEntry, DocSearchResult, VersionStatus } from '../ts/types';
-  import { EditorView, keymap, lineNumbers, highlightActiveLineGutter, highlightSpecialChars, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightActiveLine } from '@codemirror/view';
-  import { EditorState } from '@codemirror/state';
-  import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-  import { bracketMatching, foldGutter, indentOnInput, foldKeymap, defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-  import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-  import { languages } from '@codemirror/language-data';
-  import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
-  import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-  import { tags } from '@lezer/highlight';
   import {
     Search,
     SquarePen,
@@ -36,7 +27,6 @@
   import MilkdownEditor from './editor/MilkdownEditor.svelte';
   import { formatDate, getWordCount, getReadingTime } from '../utils/format';
 
-  // ─── Catppuccin Mocha theme for CodeMirror ───────────────────────
   // Colors reference the app's CSS custom properties (src/app.css) so the
   // editor stays in lockstep with the rest of the UI. Resolved once at module
   // load; CodeMirror accepts these as opaque CSS strings.
@@ -58,7 +48,6 @@
   const SURFACE0 = 'var(--color-surface0, #313244)';
   const SURFACE1 = 'var(--color-surface1, #45475a)';
   const CARET = 'var(--color-rosewater, #f5e0dc)';
-
   const catppuccinDarkTheme = EditorView.theme({
     '&': { color: INK, backgroundColor: SURFACE, height: '100%' },
     '.cm-content': { caretColor: CARET },
@@ -159,7 +148,6 @@
   let errorTimeout: ReturnType<typeof setTimeout> | null = null;
   let success = $state('');
   let successTimeout: ReturnType<typeof setTimeout> | null = null;
-  let editorView = $state<EditorView | null>(null);
   let showProps = $state(false);
 
   // Uteke version gate — documents require >= 0.7.0 (#614).
@@ -167,7 +155,6 @@
   let updating = $state(false);
 
   // ─── Bound DOM elements for scroll reset ───────────────────────────
-  let editorContainer: HTMLElement | null = null;
   let previewContainer: HTMLElement | null = null;
 
   // ─── Markdown rendering ────────────────────────────────────────────
@@ -356,10 +343,6 @@
       // selected tree row into view (it may sit below the fold).
       requestAnimationFrame(() => {
         if (previewContainer) previewContainer.scrollTop = 0;
-        if (editorContainer) {
-          const scroller = editorContainer.querySelector('.cm-scroller');
-          if (scroller) scroller.scrollTop = 0;
-        }
         docTreeEl
           ?.querySelector(`[data-doc-id="${CSS.escape(full.id)}"]`)
           ?.scrollIntoView({ block: 'nearest' });
@@ -524,78 +507,6 @@
     }
   }
 
-  // ─── CodeMirror ─────────────────────────────────────────────────
-  function createEditor(container: HTMLElement, content: string) {
-    const state = EditorState.create({
-      doc: content,
-      extensions: [
-        lineNumbers(),
-        highlightActiveLineGutter(),
-        highlightSpecialChars(),
-        history(),
-        foldGutter(),
-        drawSelection(),
-        dropCursor(),
-        EditorState.allowMultipleSelections.of(true),
-        indentOnInput(),
-        bracketMatching(),
-        closeBrackets(),
-        autocompletion(),
-        rectangularSelection(),
-        crosshairCursor(),
-        highlightActiveLine(),
-        highlightSelectionMatches(),
-        syntaxHighlighting(catppuccinDarkHighlighting),
-        catppuccinDarkTheme,
-        markdown({ base: markdownLanguage, codeLanguages: languages }),
-        keymap.of([
-          ...closeBracketsKeymap,
-          ...defaultKeymap,
-          ...searchKeymap,
-          ...historyKeymap,
-          ...foldKeymap,
-          ...completionKeymap,
-          indentWithTab,
-        ]),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
-            editorContent = update.state.doc.toString();
-          }
-        }),
-      ],
-    });
-
-    const view = new EditorView({ state, parent: container });
-    editorView = view;
-  }
-
-  function updateEditor(content: string) {
-    if (editorView) {
-      editorView.dispatch({
-        changes: { from: 0, to: editorView.state.doc.length, insert: content },
-      });
-    }
-  }
-
-  function editorMount(node: HTMLElement) {
-    if (node) {
-      createEditor(node, editorContent);
-    } else if (editorView) {
-      editorView.destroy();
-      editorView = null;
-    }
-  }
-
-  // Watch editorContent changes from outside
-  $effect(() => {
-    if (editorView && (selectedDoc || showNewDoc)) {
-      const current = editorView.state.doc.toString();
-      if (current !== editorContent) {
-        updateEditor(editorContent);
-      }
-    }
-  });
-
   // ─── Handle clicks in markdown preview ─────────────────────────────
   // Internal document links → navigate in-app.
   // External links → open in system browser via Tauri shell plugin.
@@ -694,13 +605,6 @@
       updating = false;
     }
   }
-
-  // Cleanup on destroy
-  $effect(() => {
-    return () => {
-      if (editorView) editorView.destroy();
-    };
-  });
 </script>
 
 <svelte:window
@@ -1517,7 +1421,6 @@
     min-width: 0;
   }
   .editor-container { flex: 1; overflow: hidden; }
-  .editor-container :global(.cm-editor) { height: 100%; }
 
   .preview-pane {
     flex: 1;

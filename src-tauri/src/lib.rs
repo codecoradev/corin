@@ -489,6 +489,9 @@ pub fn run() {
             commands::uteke_forget,
             commands::uteke_server_graph,
             commands::uteke_server_stats,
+            // Backend capability discovery (route-table based, #369)
+            commands::backend_capabilities,
+            commands::connection_capabilities,
             // Connection manager (#37)
             commands::list_connections,
             commands::add_connection,

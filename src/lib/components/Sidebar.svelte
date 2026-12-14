@@ -2,6 +2,7 @@
   import type { View } from '../ts/types';
   import { utekeServer } from '../ts/ipc';
   import { theme } from '../stores/theme.svelte';
+  import { getConnectionsStore } from '../stores/connections.svelte';
   import { kbdCombo } from '../utils/platform';
   import {
     LayoutDashboard,
@@ -13,6 +14,9 @@
     Plus,
     Sun,
     Moon,
+    Database,
+    Cloud,
+    ChevronUp,
   } from 'lucide-svelte';
 
   interface Props {
@@ -24,6 +28,39 @@
   }
 
   let { activeView, collapsed, onnavigate, onnewmemory, oncollapse }: Props = $props();
+
+  // Backend quick-switch pill (issue #372). Lists connections; one click sets
+  // the primary (which rebuilds the live backend and bumps the capabilities
+  // epoch → active view refetches).
+  const connectionsStore = getConnectionsStore();
+  let switcherOpen = $state(false);
+  let switching = $state<string | null>(null);
+
+  async function switchBackend(id: string) {
+    switching = id;
+    try {
+      await connectionsStore.setPrimary(id);
+      switcherOpen = false;
+    } catch (e) {
+      console.error('switchBackend failed', e);
+    } finally {
+      switching = null;
+    }
+  }
+
+  const primaryConn = $derived(connectionsStore.connections.find((c) => c.is_primary) ?? null);
+
+  function isLocalUrl(url: string): boolean {
+    const rest = url.replace(/^https?:\/\//, '');
+    const host = rest.split(/[/:]/)[0];
+    return host === '127.0.0.1' || host === 'localhost' || host === '0.0.0.0';
+  }
+
+  function closeOnOutside(e: MouseEvent) {
+    if (!switcherOpen) return;
+    const t = e.target as HTMLElement;
+    if (!t.closest('.backend-pill') && !t.closest('.backend-switcher')) switcherOpen = false;
+  }
 
   // Uteke server status — always visible in the rail
   let serverOnline = $state(false);
@@ -43,6 +80,7 @@
   // Check on mount + periodically
   $effect(() => {
     checkServer();
+    void connectionsStore.refresh(); // backend pill data
     const interval = setInterval(checkServer, 30_000);
     return () => clearInterval(interval);
   });
@@ -62,6 +100,8 @@
   type IconComp = typeof LayoutDashboard;
   const iconSize = 18;
 </script>
+
+<svelte:window onclick={closeOnOutside} />
 
 <aside class="sidebar" class:collapsed>
   <div class="sidebar-header" class:hidden={collapsed}>
@@ -104,6 +144,58 @@
   </nav>
 
   <div class="nav-bottom">
+    <!-- Backend quick-switch pill (issue #372) -->
+    {#if primaryConn}
+      <div class="backend-wrap">
+        {#if switcherOpen}
+          <div class="backend-switcher" role="menu" aria-label="Switch backend">
+            {#each connectionsStore.connections as c (c.id)}
+              <button
+                class="backend-option"
+                class:active={c.is_primary}
+                role="menuitem"
+                disabled={switching !== null}
+                onclick={() => switchBackend(c.id)}
+              >
+                {#if !isLocalUrl(c.url)}
+                  <Database size={13} strokeWidth={1.75} />
+                {:else}
+                  <Cloud size={13} strokeWidth={1.75} />
+                {/if}
+                <span class="backend-name">{c.name}</span>
+                {#if c.is_primary}
+                  <span class="backend-current">active</span>
+                {:else if switching === c.id}
+                  <span class="backend-current">switching…</span>
+                {/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+        <button
+          class="backend-pill"
+          class:expanded={!collapsed}
+          onclick={() => (switcherOpen = !switcherOpen)}
+          title={collapsed ? `Backend: ${primaryConn.name}` : 'Switch memory backend'}
+          aria-expanded={switcherOpen}
+          aria-haspopup="menu"
+        >
+          <span class="backend-pill-icon">
+            {#if !isLocalUrl(primaryConn.url)}
+              <Database size={14} strokeWidth={1.75} />
+            {:else}
+              <Cloud size={14} strokeWidth={1.75} />
+            {/if}
+          </span>
+          {#if !collapsed}
+            <span class="backend-pill-label">{primaryConn.name}</span>
+            <ChevronUp size={13} strokeWidth={2} />
+          {:else}
+            <span class="status-dot" class:online={serverOnline}></span>
+          {/if}
+        </button>
+      </div>
+    {/if}
     {#if !collapsed}
       <div class="server-status" class:online={serverOnline} class:offline={!serverOnline}>
         <span class="status-dot"></span>
@@ -281,6 +373,87 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+
+  /* ─── Backend quick-switch pill (issue #372) ─────────────────────── */
+  .backend-wrap {
+    position: relative;
+    padding: 0 8px;
+  }
+  .backend-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid var(--border, transparent);
+    border-radius: var(--radius-md, 8px);
+    background: var(--bg-hover, transparent);
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 0.78rem;
+  }
+  .backend-pill:hover {
+    background: var(--bg-active, var(--bg-hover));
+    color: var(--text-primary);
+  }
+  .backend-pill-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+  .backend-pill-label {
+    flex: 1;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .backend-switcher {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 8px;
+    right: 8px;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    background: var(--bg-elevated, var(--base));
+    border: 1px solid var(--border, var(--surface0));
+    border-radius: var(--radius-md, 8px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .backend-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border: none;
+    border-radius: var(--radius-sm, 6px);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 0.78rem;
+    text-align: left;
+  }
+  .backend-option:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+  .backend-option.active {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+  .backend-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .backend-current {
+    font-size: 0.68rem;
+    opacity: 0.65;
+    flex-shrink: 0;
   }
 
   .server-status {

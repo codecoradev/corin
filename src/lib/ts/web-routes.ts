@@ -730,6 +730,27 @@ export const webHandlers: Record<string, Handler> = {
   set_primary_connection: async () => {},
   reconnect_connection: async (): Promise<HealthInfo> => probeHealthInfo(),
   disconnect_connection: async () => {},
+  // Web mode proxies a local OSS serve — full OSS feature set (issue #369).
+  backend_capabilities: async () => ({
+    graph: true,
+    dream: true,
+    lifecycle: true,
+    orphans: true,
+    import: true,
+    consolidate: true,
+    reachable: true,
+    unauthorized: false,
+  }),
+  connection_capabilities: async () => ({
+    graph: true,
+    dream: true,
+    lifecycle: true,
+    orphans: true,
+    import: true,
+    consolidate: true,
+    reachable: true,
+    unauthorized: false,
+  }),
 
   // Documents
   uteke_namespace_rename: async (p) =>

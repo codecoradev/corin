@@ -7,6 +7,7 @@
 
 import { connection, type ConnectionInfo, type HealthInfo } from '../ts/ipc';
 import { invalidateAll } from './cache.svelte';
+import { capabilities } from './capabilities.svelte';
 
 const PRIMARY_POLL_MS = 15_000;
 const ALL_POLL_MS = 60_000;
@@ -82,6 +83,7 @@ function stopPolling() {
 async function reconnect(id: string): Promise<HealthInfo> {
   const result = await connection.reconnect(id);
   invalidateAll(); // backend changed — stats/namespaces cache is stale
+  capabilities().bumpEpoch(); // route table may describe another server
   await refresh();
   return result;
 }
@@ -90,6 +92,7 @@ async function reconnect(id: string): Promise<HealthInfo> {
 async function disconnect(): Promise<void> {
   await connection.disconnect();
   invalidateAll();
+  capabilities().bumpEpoch();
   await refresh();
 }
 
@@ -97,6 +100,7 @@ async function disconnect(): Promise<void> {
 async function setPrimary(id: string) {
   await connection.setPrimary(id);
   invalidateAll();
+  capabilities().bumpEpoch(); // feature flags follow the new backend
   await refresh();
 }
 

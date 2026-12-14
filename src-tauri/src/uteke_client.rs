@@ -358,6 +358,40 @@ impl UtekeClient {
             .map(|s| s.to_string())
     }
 
+    /// Health with HTTP status preserved — distinguishes unauthorized (bad or
+    /// expired token) from unreachable (server down / wrong URL).
+    pub async fn health_status(&self) -> (bool, Option<u16>) {
+        match self
+            .authed(self.client.get(format!("{}/health", self.base_url)))
+            .send()
+            .await
+        {
+            Ok(r) => {
+                let status = r.status().as_u16();
+                (r.status().is_success(), Some(status))
+            }
+            Err(_) => (false, None),
+        }
+    }
+
+    /// Fetch the server's machine-readable route table (`GET /routes`).
+    ///
+    /// Both uteke OSS and uteke-cloud expose it; the set of paths differs,
+    /// which is exactly what per-connection capability discovery needs.
+    pub async fn routes(&self) -> Result<Vec<String>, String> {
+        #[derive(serde::Deserialize)]
+        struct RouteEntry {
+            path: String,
+        }
+        let resp = self
+            .authed(self.client.get(format!("{}/routes", self.base_url)))
+            .send()
+            .await
+            .map_err(|e| format!("routes: request failed: {e}"))?;
+        let entries: Vec<RouteEntry> = Self::json_checked(resp, "routes").await?;
+        Ok(entries.into_iter().map(|e| e.path).collect())
+    }
+
     /// Semantic recall (vector + FTS5 hybrid search via RRF).
     pub async fn recall(
         &self,

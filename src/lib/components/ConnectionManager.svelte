@@ -203,6 +203,7 @@
     switch (status) {
       case 'connected': return 'var(--green)';
       case 'disconnected': return 'var(--text-muted)';
+      case 'unauthorized': return 'var(--yellow, var(--peach))';
       case 'error': return 'var(--red)';
       default: return 'var(--peach)';
     }
@@ -212,10 +213,18 @@
     switch (status) {
       case 'connected': return 'Connected';
       case 'disconnected': return 'Disconnected';
+      case 'unauthorized': return 'Re-auth required';
       case 'error': return 'Error';
       case 'unknown': return 'Unknown';
       default: return status;
     }
+  }
+
+  /** Local (loopback) vs remote (cloud/VPS) — mirrors Rust `is_remote_url`. */
+  function isRemoteUrl(url: string): boolean {
+    const rest = url.replace(/^https?:\/\//, '');
+    const host = rest.split(/[/:]/)[0];
+    return host !== '127.0.0.1' && host !== 'localhost' && host !== '0.0.0.0';
   }
 
   // Product icon as a Lucide component (replaces emoji 🔮/📦).
@@ -259,6 +268,7 @@
       <label>
         Server URL
         <input type="text" bind:value={addUrl} placeholder="https://uteke.myvps.com:8767" />
+        <span class="url-hint">Local: http://127.0.0.1:8767 · Cloud: https://uteke.app/api/… + bearer token</span>
       </label>
       <label>
         Auth Token <span class="optional">(optional)</span>
@@ -294,6 +304,9 @@
           </div>
 
           <div class="badges">
+            <span class="badge-tag" class:badge-cloud={isRemoteUrl(conn.url)} class:badge-local={!isRemoteUrl(conn.url)}>
+              {isRemoteUrl(conn.url) ? 'Cloud' : 'Local'}
+            </span>
             {#if conn.is_primary}
               <span class="badge-tag badge-primary">
                 <Star size={11} strokeWidth={2.5} /> Primary
@@ -449,6 +462,11 @@
     font-size: 0.75rem;
     opacity: 0.6;
   }
+  .url-hint {
+    font-size: 0.72rem;
+    opacity: 0.55;
+    margin-top: 2px;
+  }
   .error-banner {
     background: var(--color-red-bg);
     border: 1px solid var(--color-red-line);
@@ -560,6 +578,8 @@
   }
   .badge-primary { color: var(--yellow); }
   .badge-token { color: var(--text-secondary); }
+  .badge-local { color: var(--green); }
+  .badge-cloud { color: var(--blue, var(--yellow)); }
   .health-info {
     display: flex;
     align-items: center;
