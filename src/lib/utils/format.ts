@@ -1,11 +1,11 @@
 /// Shared formatting utilities — used across DocumentsView, SettingsModal, RoomsView.
 
 /** Format an ISO date string to a readable "MMM d, yyyy" format. */
-export function formatDate(iso: string | null | undefined): string {
+export function formatDate(iso: string | null | undefined, locale?: string): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return d.toLocaleDateString(locale ?? undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 /** Format milliseconds to a human-readable duration (e.g. "1.2s", "350ms"). */
