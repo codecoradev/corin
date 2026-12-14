@@ -60,7 +60,6 @@
     '.cm-activeLine': { backgroundColor: `color-mix(in srgb, ${SURFACE1} 30%, transparent)` },
     '.cm-selectionMatch': { backgroundColor: `color-mix(in srgb, ${BLUE} 15%, transparent)` },
   }, { dark: true });
-
   const catppuccinDarkHighlighting = HighlightStyle.define([
     { tag: tags.heading1, color: MAUVE, fontWeight: 'bold', fontSize: '1.2em' },
     { tag: tags.heading2, color: MAUVE, fontWeight: 'bold', fontSize: '1.1em' },
