@@ -16,6 +16,7 @@
     Moon,
     Database,
     Cloud,
+    Server,
     ChevronUp,
   } from 'lucide-svelte';
 
@@ -50,16 +51,25 @@
 
   const primaryConn = $derived(connectionsStore.connections.find((c) => c.is_primary) ?? null);
 
+  /** Host of a connection URL ('' when absent). */
+  function hostOf(url: string): string {
+    return url.replace(/^https?:\/\//, '').split(/[/:]/)[0];
+  }
+
   function isLocalUrl(url: string): boolean {
-    const rest = url.replace(/^https?:\/\//, '');
-    if (rest === url) return true; // no scheme → local (mirrors Rust)
-    const host = rest.split(/[/:]/)[0];
+    const host = hostOf(url);
     return (
       host === '127.0.0.1' ||
       host === 'localhost' ||
       host === '0.0.0.0' ||
       host === ''
     );
+  }
+
+  /** Managed uteke cloud — the vendor domain, not any user-hosted server. */
+  function isCloudUrl(url: string): boolean {
+    const host = hostOf(url);
+    return host === 'uteke.app' || host.endsWith('.uteke.app');
   }
 
   function closeOnOutside(e: MouseEvent) {
@@ -166,11 +176,15 @@
                 disabled={switching !== null}
                 onclick={() => switchBackend(c.id)}
               >
-                {#if isLocalUrl(c.url)}
-                  <Database size={13} strokeWidth={1.75} />
-                {:else}
-                  <Cloud size={13} strokeWidth={1.75} />
-                {/if}
+                <span class="backend-pill-icon">
+                  {#if isLocalUrl(c.url)}
+                    <Database size={13} strokeWidth={1.75} />
+                  {:else if isCloudUrl(c.url)}
+                    <Cloud size={13} strokeWidth={1.75} />
+                  {:else}
+                    <Server size={13} strokeWidth={1.75} />
+                  {/if}
+                </span>
                 <span class="backend-name">{c.name}</span>
                 {#if c.is_primary}
                   <span class="backend-current">active</span>
@@ -191,12 +205,15 @@
           <span class="backend-pill-icon">
             {#if isLocalUrl(primaryConn.url)}
               <Database size={14} strokeWidth={1.75} />
-            {:else}
+            {:else if isCloudUrl(primaryConn.url)}
               <Cloud size={14} strokeWidth={1.75} />
+            {:else}
+              <Server size={14} strokeWidth={1.75} />
             {/if}
           </span>
           {#if !collapsed}
             <span class="backend-pill-label">{primaryConn.name}</span>
+            <span class="status-dot" class:online={serverOnline} title={serverChecking ? 'Checking…' : serverOnline ? 'Semantic search active' : 'uteke-serve offline'}></span>
             {#if multiple}
               <ChevronUp size={13} strokeWidth={2} />
             {/if}
