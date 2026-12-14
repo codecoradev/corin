@@ -392,13 +392,13 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 7px 10px;
-    border: 1px solid var(--border, transparent);
+    padding: 8px 12px;
+    border: none;
     border-radius: var(--radius-md, 8px);
-    background: var(--bg-hover, transparent);
+    background: transparent;
     color: var(--text-secondary);
     cursor: pointer;
-    font-size: 0.78rem;
+    font-size: 0.8rem;
   }
   .backend-pill:hover {
     background: var(--bg-active, var(--bg-hover));
@@ -511,9 +511,12 @@
   /* Rail tiles (collapsed): uniform 36px rounded squares on radius-lg so
      every control reads as the same soft tile. The active view keeps the
      teal tint + accent icon but swaps the wide-mode left bar for a soft
-     shadow — on a 36px tile the inset bar read as a harsh border. */
+     shadow — on a 36px tile the inset bar read as a harsh border. The
+     backend pill joins the tile system so it matches (its inner dot takes
+     the 20px icon column). */
   .sidebar.collapsed .nav-item,
-  .sidebar.collapsed .rail-btn {
+  .sidebar.collapsed .rail-btn,
+  .sidebar.collapsed .backend-pill {
     justify-content: center;
     width: 36px;
     height: 36px;
