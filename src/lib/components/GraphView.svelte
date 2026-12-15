@@ -672,11 +672,18 @@
   let reloadTimer: ReturnType<typeof setTimeout> | null = null;
   $effect(() => {
     selectedNamespaces; // track dependency
+    // Skip reloads while flags are unknown or graph is unsupported —
+    // fire-and-forget refresh() is untracked, caps read is the gate.
+    const f = capabilities().features;
+    if (capabilities().caps === null || f?.graph === false) return;
     if (reloadTimer) clearTimeout(reloadTimer);
     reloadTimer = setTimeout(() => loadSeed(), 220);
   });
 
   onMount(() => {
+    // Flags gate all data loads below: fetch before the first loadSeed —
+    // otherwise unsupported backends still got 404s (Cora review round 8).
+    void capabilities().refresh();
     resolveCanvasTokens();
     const canvas = canvasEl;
     if (canvas && canvas.parentElement) {
@@ -696,18 +703,29 @@
       ro.observe(canvas.parentElement);
 
       raf = requestAnimationFrame(tick);
-      loadSeed();
+      void capabilities().refresh().then((f) => {
+        // First load waits for the flags: an unsupported backend must not
+        // fire the 404-producing requests at all.
+        if (f?.graph !== false) loadSeed();
+      });
       return () => { ro.disconnect(); cancelAnimationFrame(raf); };
     }
   });
 </script>
 
 <div class="graph-view">
-  {#if capabilities().caps && !capabilities().features?.graph}
+  {#if capabilities().caps === null}
+    <!-- Flags not fetched yet: block data loads entirely until known —
+         a 404 from an unsupported backend is exactly what the gate exists
+         to prevent (Cora review round 8). -->
+    <div class="graph-unsupported">
+      <p class="unsupported-title">Checking backend capabilities…</p>
+    </div>
+  {:else if !capabilities().features?.graph}
     <div class="graph-unsupported">
       <p class="unsupported-title">Graph is not available on this backend</p>
       <p class="unsupported-hint">
-        The connected server{capabilities().caps?.unauthorized ? ' rejected the request (check your token)' : ' does not expose the graph API'}. Switch to a local uteke connection in Settings → Connections.
+        The connected server{capabilities().caps?.unauthorized ? ' rejected the request (check your token)' : capabilities().caps?.reachable === false ? ' is unreachable' : ' does not expose the graph API'}. Switch to a local uteke connection in Settings → Connections.
       </p>
     </div>
   {:else}

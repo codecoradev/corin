@@ -87,7 +87,11 @@ export function getCapabilitiesStore(): CapabilitiesStore {
             // banner; bumpEpoch's immediate retry previously kept "Could not
             // reach the backend" up through the whole retry (Cora round 5).
             failed = false;
-            fetchedAt = Date.now();
+            // Mirror the Rust cache: only healthy results set fetchedAt —
+            // degraded results (unreachable/unauthorized) expire immediately
+            // so a recovered server or fixed token takes effect at once
+            // instead of gating the UI for the TTL (Cora review round 8).
+            fetchedAt = next !== null && next.reachable && !next.unauthorized ? Date.now() : 0;
           }
           return next;
         })
