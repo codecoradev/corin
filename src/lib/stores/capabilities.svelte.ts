@@ -10,6 +10,7 @@
 // a backend switch is reflected without a view remount.
 
 import { connection, type BackendCapabilities } from '../ts/ipc';
+import { untrack } from 'svelte';
 
 const TTL_MS = 60_000;
 
@@ -64,40 +65,47 @@ export function getCapabilitiesStore(): CapabilitiesStore {
    * ignores the cache AND any in-flight fetch started against a previous
    * backend — otherwise a stale response could be stored as the new
    * backend's flags (Cora review, PR #374).
+   *
+   * Called from `$effect`s as a fire-and-forget initializer: every signal
+   * read here (caps, fetchedAt) is wrapped in `untrack` so the CALLER's
+   * effect does not subscribe to capability changes and re-run its whole
+   * data load when flags update (Cora review round 7).
    */
   async function refresh(force = false): Promise<BackendCapabilities | null> {
-    if (!force && caps && Date.now() - fetchedAt < TTL_MS) return caps;
-    if (!force && inflight) return inflight;
-    loading = true;
-    const fetchId = ++fetchSeq;
-    inflight = connection
-      .backendCapabilities()
-      .then((next) => {
-        // Only the newest forced fetch may write state.
-        if (fetchId === fetchSeq) {
-          caps = next;
-          // A fresh attempt — success or not — clears the stale failure
-          // banner; bumpEpoch's immediate retry previously kept "Could not
-          // reach the backend" up through the whole retry (Cora round 5).
-          failed = false;
-          fetchedAt = Date.now();
-        }
-        return next;
-      })
-      .catch(() => {
-        // Mark the newest fetch failed so the UI leaves "Checking…" state.
-        if (fetchId === fetchSeq) {
-          failed = true;
-        }
-        return null;
-      })
-      .finally(() => {
-        if (fetchId === fetchSeq) {
-          loading = false;
-          inflight = null;
-        }
-      });
-    return inflight;
+    return untrack(() => {
+      if (!force && caps && Date.now() - fetchedAt < TTL_MS) return caps;
+      if (!force && inflight) return inflight;
+      loading = true;
+      const fetchId = ++fetchSeq;
+      inflight = connection
+        .backendCapabilities()
+        .then((next) => {
+          // Only the newest forced fetch may write state.
+          if (fetchId === fetchSeq) {
+            caps = next;
+            // A fresh attempt — success or not — clears the stale failure
+            // banner; bumpEpoch's immediate retry previously kept "Could not
+            // reach the backend" up through the whole retry (Cora round 5).
+            failed = false;
+            fetchedAt = Date.now();
+          }
+          return next;
+        })
+        .catch(() => {
+          // Mark the newest fetch failed so the UI leaves "Checking…" state.
+          if (fetchId === fetchSeq) {
+            failed = true;
+          }
+          return null;
+        })
+        .finally(() => {
+          if (fetchId === fetchSeq) {
+            loading = false;
+            inflight = null;
+          }
+        });
+      return inflight;
+    });
   }
 
   /** Backend changed (primary switch / reconnect / disconnect) — refetch.
