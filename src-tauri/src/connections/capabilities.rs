@@ -132,9 +132,12 @@ pub async fn discover(client: &UtekeClient, is_local: bool) -> BackendCapabiliti
 }
 
 /// Cache entry: flags are stable per server deployment; refresh lazily.
+/// A generation counter increments on every invalidate, so a discovery that
+/// started before the invalidation can detect and discard its stale result.
 pub struct CapabilitiesCache {
     entry: Option<(BackendCapabilities, Instant)>,
     ttl: Duration,
+    generation: u64,
 }
 
 impl CapabilitiesCache {
@@ -142,7 +145,13 @@ impl CapabilitiesCache {
         Self {
             entry: None,
             ttl: Duration::from_secs(60),
+            generation: 0,
         }
+    }
+
+    /// Monotonic id of the cache contents; changes on every invalidate.
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// Cached value if fresh, else `None` (caller discovers and stores).
@@ -153,10 +162,12 @@ impl CapabilitiesCache {
 
     pub fn put(&mut self, caps: BackendCapabilities) {
         self.entry = Some((caps, Instant::now()));
+        self.generation += 1;
     }
 
     pub fn invalidate(&mut self) {
         self.entry = None;
+        self.generation += 1;
     }
 }
 

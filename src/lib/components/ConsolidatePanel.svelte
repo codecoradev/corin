@@ -101,7 +101,14 @@
 </script>
 
 <div class="consolidate-panel">
-  {#if capabilities().caps && !capabilities().features?.consolidate}
+  {#if capabilities().caps === null}
+    <!-- Flags not fetched yet: hide the destructive scan until known
+         (Cora review round 3 — null must not default to available). -->
+    <div class="gated-banner">
+      <AlertTriangle size={18} strokeWidth={1.75} />
+      <span>Checking backend capabilities…</span>
+    </div>
+  {:else if !capabilities().features?.consolidate}
     <div class="gated-banner">
       <AlertTriangle size={18} strokeWidth={1.75} />
       <span>

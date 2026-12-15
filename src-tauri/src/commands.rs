@@ -2757,14 +2757,19 @@ pub async fn reconnect_connection(
 pub async fn backend_capabilities(
     state: tauri::State<'_, Arc<Mutex<AppState>>>,
 ) -> Result<crate::connections::BackendCapabilities, CommandError> {
-    let (client, is_local) = {
+    // (client, is_local) AND the cache generation at read time. If the
+    // backend is swapped while `discover` awaits (rebuild/disconnect), the
+    // stale result must not be written back into the new generation's cache
+    // (Cora review round 3, PR #374).
+    let (client, is_local, gen_before) = {
         let s = state.lock().await;
         if let Some(cache) = s.backend_caps.as_ref()
             && let Some(caps) = cache.get()
         {
             return Ok(caps);
         }
-        (s.uteke_client.clone(), !s.uteke_remote)
+        let cache_gen = s.backend_caps.as_ref().map(|c| c.generation()).unwrap_or(0);
+        (s.uteke_client.clone(), !s.uteke_remote, cache_gen)
     };
 
     let Some(client) = client else {
@@ -2777,8 +2782,13 @@ pub async fn backend_capabilities(
 
     let caps = crate::connections::capabilities::discover(&client, is_local).await;
     let mut s = state.lock().await;
-    let cache = s.backend_caps.get_or_insert_with(Default::default);
-    cache.put(caps.clone());
+    // Generation changed while awaiting → a newer discovery (forced by
+    // bump/invalidate) owns the cache; drop this stale result.
+    let gen_after = s.backend_caps.as_ref().map(|c| c.generation()).unwrap_or(0);
+    if gen_after == gen_before {
+        let cache = s.backend_caps.get_or_insert_with(Default::default);
+        cache.put(caps.clone());
+    }
     Ok(caps)
 }
 

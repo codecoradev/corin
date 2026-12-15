@@ -104,7 +104,17 @@
 
 <section class="content-section">
   <h3>Dream Cycle (Maintenance)</h3>
-  {#if capabilities().caps && !capabilities().features?.dream}
+  {#if capabilities().caps === null}
+    <!-- Flags not fetched yet (first load): keep the destructive button
+         disabled instead of defaulting to available (Cora review round 3). -->
+    <p class="setting-hint">Checking backend capabilities…</p>
+    <div class="dream-actions">
+      <button class="dream-btn" onclick={runDream} disabled>
+        <Moon size={14} strokeWidth={2} />
+        Run Dream Cycle
+      </button>
+    </div>
+  {:else if !capabilities().features?.dream}
     <p class="setting-hint">
       Not available on the connected backend{capabilities().caps?.unauthorized
         ? ' (unauthorized — check your token)'

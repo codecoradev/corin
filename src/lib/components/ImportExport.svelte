@@ -277,7 +277,12 @@
 
   <!-- Import -->
   {#if mode === 'import'}
-    {#if capabilities().caps && !capabilities().features?.import}
+    {#if capabilities().caps === null}
+      <div class="gated-banner">
+        <AlertTriangle size={18} strokeWidth={1.75} />
+        <span>Checking backend capabilities…</span>
+      </div>
+    {:else if !capabilities().features?.import}
       <div class="gated-banner">
         <AlertTriangle size={18} strokeWidth={1.75} />
         <span>
