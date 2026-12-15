@@ -217,6 +217,12 @@
 
   // Web-mode hidden file input
   let fileInput = $state<HTMLInputElement | null>(null);
+
+  // The import gate needs the flags; ensure they are fetched even when no
+  // other mounted component triggered the fetch (Cora review round 6).
+  $effect(() => {
+    void capabilities().refresh();
+  });
 </script>
 
 <input
