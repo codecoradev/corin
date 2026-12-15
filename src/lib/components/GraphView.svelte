@@ -685,31 +685,36 @@
     // otherwise unsupported backends still got 404s (Cora review round 8).
     void capabilities().refresh();
     resolveCanvasTokens();
+  });
+
+  // Canvas wiring runs when the canvas actually exists — on a cold start
+  // caps is null, so the canvas (inside the gated {:else} branch) mounts
+  // only after the flags resolve (Cora review round 9).
+  $effect(() => {
     const canvas = canvasEl;
-    if (canvas && canvas.parentElement) {
-      W = canvas.parentElement.clientWidth || 800;
-      H = canvas.parentElement.clientHeight || 600;
+    if (!canvas || !canvas.parentElement) return;
+    W = canvas.parentElement.clientWidth || 800;
+    H = canvas.parentElement.clientHeight || 600;
 
-      const ro = new ResizeObserver(() => {
-        const p = canvas.parentElement;
-        if (p) {
-          const nw = p.clientWidth, nh = p.clientHeight;
-          if (nw > 0 && nh > 0 && (nw !== W || nh !== H)) {
-            W = nw; H = nh;
-            settle(140);
-          }
+    const ro = new ResizeObserver(() => {
+      const p = canvas.parentElement;
+      if (p) {
+        const nw = p.clientWidth, nh = p.clientHeight;
+        if (nw > 0 && nh > 0 && (nw !== W || nh !== H)) {
+          W = nw; H = nh;
+          settle(140);
         }
-      });
-      ro.observe(canvas.parentElement);
+      }
+    });
+    ro.observe(canvas.parentElement);
 
-      raf = requestAnimationFrame(tick);
-      void capabilities().refresh().then((f) => {
-        // First load waits for the flags: an unsupported backend must not
-        // fire the 404-producing requests at all.
-        if (f?.graph !== false) loadSeed();
-      });
-      return () => { ro.disconnect(); cancelAnimationFrame(raf); };
-    }
+    raf = requestAnimationFrame(tick);
+    void capabilities().refresh().then((f) => {
+      // First load waits for the flags: an unsupported backend must not
+      // fire the 404-producing requests at all.
+      if (f?.graph !== false) loadSeed();
+    });
+    return () => { ro.disconnect(); cancelAnimationFrame(raf); };
   });
 </script>
 
