@@ -18,6 +18,9 @@ let loading = $state(false);
 let epoch = $state(0);
 let fetchedAt = 0;
 let inflight: Promise<BackendCapabilities | null> | null = null;
+/** Monotonic fetch id: only the newest fetch may write state (bumpEpoch
+ *  force-starts a new one; a stale in-flight response must be discarded). */
+let fetchSeq = 0;
 
 /** Feature-flag view over one BackendCapabilities object. */
 export function featuresOf(c: BackendCapabilities) {
@@ -50,22 +53,33 @@ export interface CapabilitiesStore {
 }
 
 export function getCapabilitiesStore(): CapabilitiesStore {
-  /** Fetch (or reuse cached) flags of the active backend. */
+  /**
+   * Fetch (or reuse cached) flags of the active backend. A forced refresh
+   * ignores the cache AND any in-flight fetch started against a previous
+   * backend — otherwise a stale response could be stored as the new
+   * backend's flags (Cora review, PR #374).
+   */
   async function refresh(force = false): Promise<BackendCapabilities | null> {
     if (!force && caps && Date.now() - fetchedAt < TTL_MS) return caps;
-    if (inflight) return inflight;
+    if (!force && inflight) return inflight;
     loading = true;
+    const fetchId = ++fetchSeq;
     inflight = connection
       .backendCapabilities()
       .then((next) => {
-        caps = next;
-        fetchedAt = Date.now();
+        // Only the newest forced fetch may write state.
+        if (fetchId === fetchSeq) {
+          caps = next;
+          fetchedAt = Date.now();
+        }
         return next;
       })
       .catch(() => null)
       .finally(() => {
-        loading = false;
-        inflight = null;
+        if (fetchId === fetchSeq) {
+          loading = false;
+          inflight = null;
+        }
       });
     return inflight;
   }

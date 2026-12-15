@@ -111,14 +111,17 @@ pub async fn discover(client: &UtekeClient, is_local: bool) -> BackendCapabiliti
         }
         Err(err) => {
             let unauthorized = err.contains("401") || err.contains("403");
-            if is_local {
-                // Local servers are the OSS build: when /routes is missing or
-                // errors, assume the OSS feature set instead of hiding
-                // features from a reachable local server.
+            // The OSS-assumption fallback is only safe when the server
+            // ANSWERED (404 — /routes not implemented on an older OSS build).
+            // An unreachable local server (connection refused/timeout) must
+            // report reachable:false, not a fully-enabled phantom backend.
+            let answered = err.contains("404") || unauthorized;
+            if is_local && answered {
                 let mut caps = BackendCapabilities::assume_local_oss();
                 caps.unauthorized = unauthorized;
                 caps
             } else {
+                // "request failed" = no HTTP response at all (refused/timeout).
                 let reachable = !unauthorized && !err.contains("request failed");
                 BackendCapabilities::core_only(reachable, unauthorized)
             }
