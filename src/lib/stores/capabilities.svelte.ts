@@ -15,6 +15,10 @@ const TTL_MS = 60_000;
 
 let caps = $state<BackendCapabilities | null>(null);
 let loading = $state(false);
+/** True when the last fetch failed: distinct from "still loading" so the UI
+ *  can render an unreachable/error state instead of spinning forever
+ *  (Cora review round 4, PR #374). Cleared on the next attempt. */
+let failed = $state(false);
 let epoch = $state(0);
 let fetchedAt = 0;
 let inflight: Promise<BackendCapabilities | null> | null = null;
@@ -38,6 +42,8 @@ export function featuresOf(c: BackendCapabilities) {
 export interface CapabilitiesStore {
   readonly caps: BackendCapabilities | null;
   readonly loading: boolean;
+  /** Last fetch failed and no flags are known — render an error state. */
+  readonly failed: boolean;
   /** Monotonic counter; bumps whenever the active backend may have changed. */
   readonly epoch: number;
   readonly features: {
@@ -71,10 +77,17 @@ export function getCapabilitiesStore(): CapabilitiesStore {
         if (fetchId === fetchSeq) {
           caps = next;
           fetchedAt = Date.now();
+          failed = false;
         }
         return next;
       })
-      .catch(() => null)
+      .catch(() => {
+        // Mark the newest fetch failed so the UI leaves "Checking…" state.
+        if (fetchId === fetchSeq) {
+          failed = true;
+        }
+        return null;
+      })
       .finally(() => {
         if (fetchId === fetchSeq) {
           loading = false;
@@ -101,6 +114,9 @@ export function getCapabilitiesStore(): CapabilitiesStore {
     },
     get loading() {
       return loading;
+    },
+    get failed() {
+      return failed;
     },
     get epoch() {
       return epoch;

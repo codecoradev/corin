@@ -67,6 +67,10 @@
   $effect(() => {
     loadAgents();
     loadDreamHistory();
+    // Capabilities may not be fetched yet (null = unknown); this component
+    // renders its own Dream gate, so it must not depend on another caller
+    // to have triggered the fetch (Cora review round 4).
+    void capabilities().refresh();
   });
 </script>
 
@@ -104,7 +108,12 @@
 
 <section class="content-section">
   <h3>Dream Cycle (Maintenance)</h3>
-  {#if capabilities().caps === null}
+  {#if capabilities().caps === null && capabilities().failed}
+    <p class="setting-hint">
+      Could not reach the backend to check capabilities. Switch connections or
+      verify the server is running, then retry.
+    </p>
+  {:else if capabilities().caps === null}
     <!-- Flags not fetched yet (first load): keep the destructive button
          disabled instead of defaulting to available (Cora review round 3). -->
     <p class="setting-hint">Checking backend capabilities…</p>

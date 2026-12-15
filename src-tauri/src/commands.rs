@@ -133,6 +133,11 @@ pub struct AppState {
     /// and cached 60s (see `connections::capabilities`). `None` until first
     /// queried; invalidated on primary switch / reconnect / disconnect.
     pub backend_caps: Option<crate::connections::capabilities::CapabilitiesCache>,
+    /// Monotonic generation of the backend slot itself — bumps on every
+    /// client swap/invalidate, even while `backend_caps` is still `None`
+    /// (first discovery in flight). Discoveries compare this before/after
+    /// their await so a pre-swap result never lands in the post-swap cache.
+    pub backend_caps_gen: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -2757,10 +2762,12 @@ pub async fn reconnect_connection(
 pub async fn backend_capabilities(
     state: tauri::State<'_, Arc<Mutex<AppState>>>,
 ) -> Result<crate::connections::BackendCapabilities, CommandError> {
-    // (client, is_local) AND the cache generation at read time. If the
+    // (client, is_local) AND the backend-slot generation at read time. If the
     // backend is swapped while `discover` awaits (rebuild/disconnect), the
     // stale result must not be written back into the new generation's cache
-    // (Cora review round 3, PR #374).
+    // (Cora review round 3/4, PR #374). The generation lives on AppState —
+    // not inside the Option<cache> — so it bumps even when the cache itself
+    // was never created (first discovery still in flight).
     let (client, is_local, gen_before) = {
         let s = state.lock().await;
         if let Some(cache) = s.backend_caps.as_ref()
@@ -2768,8 +2775,7 @@ pub async fn backend_capabilities(
         {
             return Ok(caps);
         }
-        let cache_gen = s.backend_caps.as_ref().map(|c| c.generation()).unwrap_or(0);
-        (s.uteke_client.clone(), !s.uteke_remote, cache_gen)
+        (s.uteke_client.clone(), !s.uteke_remote, s.backend_caps_gen)
     };
 
     let Some(client) = client else {
@@ -2782,9 +2788,9 @@ pub async fn backend_capabilities(
 
     let caps = crate::connections::capabilities::discover(&client, is_local).await;
     let mut s = state.lock().await;
-    // Generation changed while awaiting → a newer discovery (forced by
-    // bump/invalidate) owns the cache; drop this stale result.
-    let gen_after = s.backend_caps.as_ref().map(|c| c.generation()).unwrap_or(0);
+    // Generation changed while awaiting → the backend was swapped; drop this
+    // stale result instead of caching it for the new backend.
+    let gen_after = s.backend_caps_gen;
     if gen_after == gen_before {
         let cache = s.backend_caps.get_or_insert_with(Default::default);
         cache.put(caps.clone());
@@ -2840,6 +2846,9 @@ async fn rebuild_active_client(
     {
         let mut s = state.lock().await;
         s.uteke_client = Some(client);
+        // Bump the slot generation even when no cache exists yet — a first
+        // discovery in flight must not land in the new backend's cache.
+        s.backend_caps_gen = s.backend_caps_gen.wrapping_add(1);
         if let Some(cache) = s.backend_caps.as_mut() {
             cache.invalidate();
         }
@@ -2862,6 +2871,7 @@ pub async fn disconnect_connection(
 ) -> Result<(), CommandError> {
     let mut s = state.lock().await;
     s.uteke_client = None;
+    s.backend_caps_gen = s.backend_caps_gen.wrapping_add(1);
     if let Some(cache) = s.backend_caps.as_mut() {
         cache.invalidate();
     }
