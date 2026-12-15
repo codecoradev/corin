@@ -84,9 +84,13 @@ export function getCapabilitiesStore(): CapabilitiesStore {
     return inflight;
   }
 
-  /** Backend changed (primary switch / reconnect / disconnect) — refetch. */
+  /** Backend changed (primary switch / reconnect / disconnect) — refetch.
+   *  Also drops the previous backend's flags immediately: until the new
+   *  fetch resolves the UI must show "unknown", never the old backend's
+   *  feature set (Cora review round 2, PR #374). */
   function bumpEpoch() {
     epoch++;
+    caps = null;
     fetchedAt = 0;
     void refresh(true);
   }

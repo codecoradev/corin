@@ -378,6 +378,9 @@ impl UtekeClient {
     ///
     /// Both uteke OSS and uteke-cloud expose it; the set of paths differs,
     /// which is exactly what per-connection capability discovery needs.
+    /// Error is status-typed so callers never sniff free-form text (a URL
+    /// containing "4043" must not read as HTTP 403): `unauthorized:<code>`,
+    /// `not-found:<code>`, `http:<code>`, `request failed: …`.
     pub async fn routes(&self) -> Result<Vec<String>, String> {
         #[derive(serde::Deserialize)]
         struct RouteEntry {
@@ -388,6 +391,15 @@ impl UtekeClient {
             .send()
             .await
             .map_err(|e| format!("routes: request failed: {e}"))?;
+        let status = resp.status();
+        if !status.is_success() {
+            let code = status.as_u16();
+            return Err(match code {
+                401 | 403 => format!("routes: unauthorized:{code}"),
+                404 => format!("routes: not-found:{code}"),
+                other => format!("routes: http:{other}"),
+            });
+        }
         let entries: Vec<RouteEntry> = Self::json_checked(resp, "routes").await?;
         Ok(entries.into_iter().map(|e| e.path).collect())
     }
