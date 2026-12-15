@@ -53,11 +53,11 @@ impl crate::connections::traits::ProductAdapter for UtekeAdapter {
     fn health_check(
         &self,
         cfg: ConnectionConfig,
-    ) -> impl std::future::Future<Output = Result<HealthInfo, String>> + Send {
+    ) -> impl Future<Output = Result<HealthInfo, String>> + Send {
         let client = UtekeClient::with_auth(&cfg.url, cfg.auth_token.clone());
         async move {
             let start = std::time::Instant::now();
-            let available = client.is_available().await;
+            let (available, status) = client.health_status().await;
             let latency_ms = start.elapsed().as_millis() as u64;
 
             if available {
@@ -68,11 +68,18 @@ impl crate::connections::traits::ProductAdapter for UtekeAdapter {
                     error: None,
                 })
             } else {
+                let error = match status {
+                    Some(401 | 403) => {
+                        "Unauthorized — token missing, invalid, or expired".to_string()
+                    }
+                    Some(code) => format!("Server returned HTTP {code}"),
+                    None => "Server not reachable".to_string(),
+                };
                 Ok(HealthInfo {
                     success: false,
                     latency_ms,
                     version: None,
-                    error: Some("Server not reachable".to_string()),
+                    error: Some(error),
                 })
             }
         }

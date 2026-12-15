@@ -2,6 +2,7 @@
   import { Button, Dialog, Spinner, toast } from '@codecora/ui';
   import { theme } from '../stores/theme.svelte';
   import { consolidateMemories } from '../ts/ipc';
+  import { capabilities } from '../stores/capabilities.svelte';
   import {
     Copy,
     RefreshCw,
@@ -100,6 +101,22 @@
 </script>
 
 <div class="consolidate-panel">
+  {#if capabilities().caps === null}
+    <!-- Flags not fetched yet: hide the destructive scan until known
+         (Cora review round 3 — null must not default to available). -->
+    <div class="gated-banner">
+      <AlertTriangle size={18} strokeWidth={1.75} />
+      <span>Checking backend capabilities…</span>
+    </div>
+  {:else if !capabilities().features?.consolidate}
+    <div class="gated-banner">
+      <AlertTriangle size={18} strokeWidth={1.75} />
+      <span>
+        Duplicate detection is not available on the connected backend (no consolidate API). Switch
+        to a local uteke connection in Settings → Connections.
+      </span>
+    </div>
+  {:else}
   <div class="section-header">
     <Trash2 size={18} strokeWidth={1.75} />
     <h2>Duplicate Detector</h2>
@@ -253,11 +270,24 @@
       <Button variant="danger" disabled={merging} onclick={mergeAll}>{merging ? 'Removing…' : `Remove ${pairs?.length ?? 0}`}</Button>
     {/snippet}
   </Dialog>
+  {/if}
 </div>
 
 <style>
   .consolidate-panel {
     margin-top: 2rem;
+  }
+
+  .gated-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.85rem 1rem;
+    background: var(--surface-raised, rgba(250, 179, 135, 0.08));
+    border: 1px solid var(--border-strong, rgba(250, 179, 135, 0.25));
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    font-size: 0.85rem;
   }
 
   .section-header {

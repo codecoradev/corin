@@ -129,6 +129,15 @@ pub struct AppState {
     /// leniently (no upgrade banner, no hard gate) — the server's own
     /// responses surface any real incompatibility.
     pub uteke_remote: bool,
+    /// Feature flags of the active backend, discovered from its `GET /routes`
+    /// and cached 60s (see `connections::capabilities`). `None` until first
+    /// queried; invalidated on primary switch / reconnect / disconnect.
+    pub backend_caps: Option<crate::connections::capabilities::CapabilitiesCache>,
+    /// Monotonic generation of the backend slot itself — bumps on every
+    /// client swap/invalidate, even while `backend_caps` is still `None`
+    /// (first discovery in flight). Discoveries compare this before/after
+    /// their await so a pre-swap result never lands in the post-swap cache.
+    pub backend_caps_gen: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -2420,6 +2429,20 @@ pub async fn run_dream_cycle(
     }
 
     // ── Path B: CLI fallback ──
+    //
+    // The CLI mutates the LOCAL uteke store. When the active backend is a
+    // remote server (e.g. uteke-cloud, which has no /dream route at all),
+    // running it would silently apply maintenance to local data while the UI
+    // shows the remote backend — wrong-target mutation. Local primaries keep
+    // the fallback (it exists for "server not running" on the same machine).
+    let is_remote = state.lock().await.uteke_remote;
+    if is_remote {
+        return Ok(serde_json::json!({
+            "success": false,
+            "hint": "Dream cycle is not available on the connected remote backend. Switch to a local connection and try again."
+        }));
+    }
+
     let uteke_bin = find_in_path("uteke")
         .or_else(|| dirs::home_dir().map(|h| h.join(".local/bin/uteke")))
         .filter(|p| p.is_file());
@@ -2658,7 +2681,17 @@ pub async fn test_connection(
         .map_err(CommandError::Uteke)?;
 
     // Update status in DB.
-    let status = if health.success { "connected" } else { "error" };
+    let status = if health.success {
+        "connected"
+    } else if health
+        .error
+        .as_deref()
+        .is_some_and(|e| e.contains("Unauthorized"))
+    {
+        "unauthorized"
+    } else {
+        "error"
+    };
     drop(s); // release lock before mutable DB write
     let mut s = state.lock().await;
     let conn = s.conn.as_mut().ok_or(CommandError::NotInitialized)?;
@@ -2703,7 +2736,17 @@ pub async fn reconnect_connection(
         .health_check(cfg)
         .await
         .map_err(CommandError::Uteke)?;
-    let status = if health.success { "connected" } else { "error" };
+    let status = if health.success {
+        "connected"
+    } else if health
+        .error
+        .as_deref()
+        .is_some_and(|e| e.contains("Unauthorized"))
+    {
+        "unauthorized"
+    } else {
+        "error"
+    };
     {
         let mut s = state.lock().await;
         if let Some(conn) = s.conn.as_mut() {
@@ -2711,6 +2754,74 @@ pub async fn reconnect_connection(
         }
     }
     Ok(health)
+}
+
+/// Feature flags of the ACTIVE memory backend (route-table discovery,
+/// 60s cache). The UI gates Graph/Tools/Import/Consolidate surfaces on this.
+#[tauri::command]
+pub async fn backend_capabilities(
+    state: tauri::State<'_, Arc<Mutex<AppState>>>,
+) -> Result<crate::connections::BackendCapabilities, CommandError> {
+    // (client, is_local) AND the backend-slot generation at read time. If the
+    // backend is swapped while `discover` awaits (rebuild/disconnect), the
+    // stale result must not be written back into the new generation's cache
+    // (Cora review round 3/4, PR #374). The generation lives on AppState —
+    // not inside the Option<cache> — so it bumps even when the cache itself
+    // was never created (first discovery still in flight).
+    let (client, is_local, gen_before) = {
+        let s = state.lock().await;
+        if let Some(cache) = s.backend_caps.as_ref()
+            && let Some(caps) = cache.get()
+        {
+            return Ok(caps);
+        }
+        (s.uteke_client.clone(), !s.uteke_remote, s.backend_caps_gen)
+    };
+
+    let Some(client) = client else {
+        return Ok(crate::connections::BackendCapabilities {
+            reachable: false,
+            unauthorized: false,
+            ..Default::default()
+        });
+    };
+
+    let caps = crate::connections::capabilities::discover(&client, is_local).await;
+    let mut s = state.lock().await;
+    // Generation changed while awaiting → the backend was swapped; drop this
+    // stale result instead of caching it for the new backend.
+    let gen_after = s.backend_caps_gen;
+    if gen_after == gen_before {
+        // Only healthy results are cacheable. Degraded states (unreachable,
+        // unauthorized) are transient — a server that comes up or a token the
+        // user just fixed must take effect immediately, not after the 60s TTL
+        // (Cora review round 5, PR #374).
+        if caps.reachable && !caps.unauthorized {
+            let cache = s.backend_caps.get_or_insert_with(Default::default);
+            cache.put(caps.clone());
+        } else if let Some(cache) = s.backend_caps.as_mut() {
+            cache.invalidate();
+        }
+    }
+    Ok(caps)
+}
+
+/// Feature flags of an arbitrary connection by id (no cache — used by the
+/// ConnectionManager to show what each server supports before switching).
+#[tauri::command]
+pub async fn connection_capabilities(
+    state: tauri::State<'_, Arc<Mutex<AppState>>>,
+    id: String,
+) -> Result<crate::connections::BackendCapabilities, CommandError> {
+    let cfg = {
+        let s = state.lock().await;
+        let conn = s.conn.as_ref().ok_or(CommandError::NotInitialized)?;
+        let row = crate::connections::store::get(conn, &id).map_err(CommandError::Uteke)?;
+        crate::connections::ConnectionConfig::from(&row)
+    };
+    let is_local = !crate::config::is_remote_url(&cfg.url);
+    let client = crate::uteke_client::UtekeClient::with_auth(&cfg.url, cfg.auth_token.clone());
+    Ok(crate::connections::capabilities::discover(&client, is_local).await)
 }
 
 /// Rebuild the live `uteke_client` from a connection's config.
@@ -2743,6 +2854,12 @@ async fn rebuild_active_client(
     {
         let mut s = state.lock().await;
         s.uteke_client = Some(client);
+        // Bump the slot generation even when no cache exists yet — a first
+        // discovery in flight must not land in the new backend's cache.
+        s.backend_caps_gen = s.backend_caps_gen.wrapping_add(1);
+        if let Some(cache) = s.backend_caps.as_mut() {
+            cache.invalidate();
+        }
     }
     eprintln!(
         "CorIn: reconnected active client to '{}' ({}) token={}",
@@ -2762,6 +2879,10 @@ pub async fn disconnect_connection(
 ) -> Result<(), CommandError> {
     let mut s = state.lock().await;
     s.uteke_client = None;
+    s.backend_caps_gen = s.backend_caps_gen.wrapping_add(1);
+    if let Some(cache) = s.backend_caps.as_mut() {
+        cache.invalidate();
+    }
     if let Some(conn) = s.conn.as_mut()
         && let Ok(Some(primary)) =
             crate::connections::store::get_primary(conn, crate::connections::ProductType::Uteke)

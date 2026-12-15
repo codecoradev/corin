@@ -19,6 +19,7 @@
 //! Adding a new product = implement an adapter + register in `build_adapter()`.
 
 pub mod adapters;
+pub mod capabilities;
 pub mod store;
 pub mod traits;
 
@@ -77,6 +78,10 @@ pub struct Capabilities {
     pub search: bool,
     pub realtime: bool,
 }
+
+/// Feature flags discovered from the active backend's live route table
+/// (`GET /routes`) — see [`capabilities`].
+pub use capabilities::BackendCapabilities;
 
 /// Information returned by a health-check / test-connection call.
 #[derive(Clone, Debug, Serialize, Deserialize)]

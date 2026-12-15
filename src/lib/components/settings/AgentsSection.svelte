@@ -1,6 +1,7 @@
 <script lang="ts">
   import { agents as agentApi } from '../../ts/ipc';
   import { formatDuration, formatTime } from '../../utils/format';
+  import { capabilities } from '../../stores/capabilities.svelte';
   import { Check, Circle, Sparkles, Moon, X } from 'lucide-svelte';
 
   // Agent detection state
@@ -66,6 +67,10 @@
   $effect(() => {
     loadAgents();
     loadDreamHistory();
+    // Capabilities may not be fetched yet (null = unknown); this component
+    // renders its own Dream gate, so it must not depend on another caller
+    // to have triggered the fetch (Cora review round 4).
+    void capabilities().refresh();
   });
 </script>
 
@@ -103,13 +108,36 @@
 
 <section class="content-section">
   <h3>Dream Cycle (Maintenance)</h3>
-  <p class="setting-hint">Run uteke's maintenance pipeline: lint → backlinks → dedup → orphans → compact → verify.</p>
-  <div class="dream-actions">
-    <button class="dream-btn" onclick={runDream} disabled={runningDream}>
-      <Moon size={14} strokeWidth={2} />
-      {runningDream ? 'Running...' : 'Run Dream Cycle'}
-    </button>
-  </div>
+  {#if capabilities().caps === null && capabilities().failed}
+    <p class="setting-hint">
+      Could not reach the backend to check capabilities. Switch connections or
+      verify the server is running, then retry.
+    </p>
+  {:else if capabilities().caps === null}
+    <!-- Flags not fetched yet (first load): keep the destructive button
+         disabled instead of defaulting to available (Cora review round 3). -->
+    <p class="setting-hint">Checking backend capabilities…</p>
+    <div class="dream-actions">
+      <button class="dream-btn" onclick={runDream} disabled>
+        <Moon size={14} strokeWidth={2} />
+        Run Dream Cycle
+      </button>
+    </div>
+  {:else if !capabilities().features?.dream}
+    <p class="setting-hint">
+      Not available on the connected backend{capabilities().caps?.unauthorized
+        ? ' (unauthorized — check your token)'
+        : ' (no dream API)'}. Switch to a local uteke connection in Settings → Connections.
+    </p>
+  {:else}
+    <p class="setting-hint">Run uteke's maintenance pipeline: lint → backlinks → dedup → orphans → compact → verify.</p>
+    <div class="dream-actions">
+      <button class="dream-btn" onclick={runDream} disabled={runningDream}>
+        <Moon size={14} strokeWidth={2} />
+        {runningDream ? 'Running...' : 'Run Dream Cycle'}
+      </button>
+    </div>
+  {/if}
 
   {#if dreamResult}
     <div class="dream-result">

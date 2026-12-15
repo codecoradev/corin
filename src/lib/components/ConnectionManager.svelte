@@ -4,6 +4,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { connection, type HealthInfo } from '../ts/ipc';
   import { getConnectionsStore } from '../stores/connections.svelte';
+  import { open as shellOpen } from '@tauri-apps/plugin-shell';
   import type { Component } from 'svelte';
   import {
     Database,
@@ -75,7 +76,18 @@
     try {
       const result = await store.reconnect(id);
       healthResults = { ...healthResults, [id]: result };
-      toast.success('Reconnected');
+      if (result.success) {
+        // First authed success after a 401 (or any prior failure) — tell the
+        // user the token works (#373).
+        const before = connections.find((c) => c.id === id);
+        if (before && before.status === 'unauthorized') {
+          toast.success(`Connected to ${before.name} — token works`);
+        } else {
+          toast.success('Reconnected');
+        }
+      } else {
+        toast.error(`Reconnect failed: ${result.error ?? 'unreachable'}`);
+      }
     } catch (e) {
       toast.error(`Reconnect failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -203,6 +215,7 @@
     switch (status) {
       case 'connected': return 'var(--green)';
       case 'disconnected': return 'var(--text-muted)';
+      case 'unauthorized': return 'var(--yellow, var(--peach))';
       case 'error': return 'var(--red)';
       default: return 'var(--peach)';
     }
@@ -212,9 +225,42 @@
     switch (status) {
       case 'connected': return 'Connected';
       case 'disconnected': return 'Disconnected';
+      case 'unauthorized': return 'Re-auth required';
       case 'error': return 'Error';
       case 'unknown': return 'Unknown';
       default: return status;
+    }
+  }
+
+  /** Local (loopback) vs remote (cloud/VPS) — mirrors Rust `is_remote_url`:
+   *  no http(s) scheme or empty host ⇒ local. */
+  function isRemoteUrl(url: string): boolean {
+    const rest = url.replace(/^https?:\/\//, '');
+    if (rest === url) return false; // no scheme → local (Rust strip_prefix fails)
+    const host = rest.split(/[/:]/)[0];
+    return (
+      host !== '' &&
+      host !== '127.0.0.1' &&
+      host !== 'localhost' &&
+      host !== '0.0.0.0'
+    );
+  }
+
+  /**
+   * Open the token-management page for a remote backend (#373).
+   * Derives the portal origin from the connection URL; uteke-cloud serves
+   * its keys UI under /keys. Local servers don't need tokens.
+   */
+  async function openTokenPortal(url: string): Promise<void> {
+    const m = /^https?:\/\/[^/]+/.exec(url);
+    if (!m) {
+      toast.error('Add the server URL first');
+      return;
+    }
+    try {
+      await shellOpen(`${m[0]}/keys`);
+    } catch (e) {
+      toast.error(`Failed to open browser: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -259,10 +305,17 @@
       <label>
         Server URL
         <input type="text" bind:value={addUrl} placeholder="https://uteke.myvps.com:8767" />
+        <span class="url-hint">Local: http://127.0.0.1:8767 · Cloud: https://uteke.app/api/… + bearer token</span>
       </label>
       <label>
         Auth Token <span class="optional">(optional)</span>
         <input type="password" bind:value={addToken} placeholder="Bearer token for authenticated endpoints" />
+        {#if isRemoteUrl(addUrl)}
+          <span class="url-hint">
+            Cloud: create an API key in the portal, paste it here. Stored locally, sent as Authorization: Bearer.
+            <button class="link-btn" type="button" onclick={() => openTokenPortal(addUrl)}>Get token ↗</button>
+          </span>
+        {/if}
       </label>
       <div class="form-actions">
         <Button variant="primary" onclick={addConn}>Add Connection</Button>
@@ -294,6 +347,9 @@
           </div>
 
           <div class="badges">
+            <span class="badge-tag" class:badge-cloud={isRemoteUrl(conn.url)} class:badge-local={!isRemoteUrl(conn.url)}>
+              {isRemoteUrl(conn.url) ? 'Cloud' : 'Local'}
+            </span>
             {#if conn.is_primary}
               <span class="badge-tag badge-primary">
                 <Star size={11} strokeWidth={2.5} /> Primary
@@ -449,6 +505,21 @@
     font-size: 0.75rem;
     opacity: 0.6;
   }
+  .url-hint {
+    font-size: 0.72rem;
+    opacity: 0.55;
+    margin-top: 2px;
+  }
+  .link-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   .error-banner {
     background: var(--color-red-bg);
     border: 1px solid var(--color-red-line);
@@ -560,6 +631,8 @@
   }
   .badge-primary { color: var(--yellow); }
   .badge-token { color: var(--text-secondary); }
+  .badge-local { color: var(--green); }
+  .badge-cloud { color: var(--blue, var(--yellow)); }
   .health-info {
     display: flex;
     align-items: center;

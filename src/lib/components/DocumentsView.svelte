@@ -4,15 +4,6 @@
   import { docs } from '../ts/ipc';
   import { kbdCombo } from '../utils/platform';
   import type { DocEntry, DocSearchResult, VersionStatus } from '../ts/types';
-  import { EditorView, keymap, lineNumbers, highlightActiveLineGutter, highlightSpecialChars, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightActiveLine } from '@codemirror/view';
-  import { EditorState } from '@codemirror/state';
-  import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-  import { bracketMatching, foldGutter, indentOnInput, foldKeymap, defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-  import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-  import { languages } from '@codemirror/language-data';
-  import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
-  import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-  import { tags } from '@lezer/highlight';
   import {
     Search,
     SquarePen,
@@ -35,75 +26,6 @@
   import { renderMarkdown as renderMd } from '../utils/markdown';
   import MilkdownEditor from './editor/MilkdownEditor.svelte';
   import { formatDate, getWordCount, getReadingTime } from '../utils/format';
-
-  // ─── Catppuccin Mocha theme for CodeMirror ───────────────────────
-  // Colors reference the app's CSS custom properties (src/app.css) so the
-  // editor stays in lockstep with the rest of the UI. Resolved once at module
-  // load; CodeMirror accepts these as opaque CSS strings.
-  // Colors as var() references, not boot-time snapshots — the CodeMirror
-  // theme follows live dark/light flips (the old getComputedStyle copy
-  // froze whatever theme the app booted in).
-  const INK = 'var(--color-text, #cdd6f4)';
-  const SURFACE = 'var(--color-crust, #1e1e2e)';
-  const MANTLE = 'var(--color-mantle, #181825)';
-  const OVERLAY = 'var(--color-overlay, #6c7086)';
-  const ROSE = 'var(--color-red, #f38ba8)';
-  const BLUE = 'var(--color-blue, #89b4fa)';
-  const GREEN = 'var(--color-green, #a6e3a1)';
-  const YELLOW = 'var(--color-yellow, #f9e2af)';
-  const PEACH = 'var(--color-peach, #fab387)';
-  const MAUVE = 'var(--color-mauve, #cba6f7)';
-  const TEAL = 'var(--color-teal, #94e2d5)';
-  const SUBTEXT = 'var(--color-subtext, #a6adc8)';
-  const SURFACE0 = 'var(--color-surface0, #313244)';
-  const SURFACE1 = 'var(--color-surface1, #45475a)';
-  const CARET = 'var(--color-rosewater, #f5e0dc)';
-
-  const catppuccinDarkTheme = EditorView.theme({
-    '&': { color: INK, backgroundColor: SURFACE, height: '100%' },
-    '.cm-content': { caretColor: CARET },
-    '.cm-cursor, .cm-dropCursor': { borderLeftColor: CARET },
-    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: `${SURFACE1} !important` },
-    '.cm-panels': { backgroundColor: MANTLE, color: INK },
-    '.cm-panels.cm-panels-top': { borderBottom: `2px solid ${SURFACE0}` },
-    '.cm-searchMatch': { backgroundColor: `color-mix(in srgb, ${YELLOW} 20%, transparent)`, outline: `1px solid color-mix(in srgb, ${YELLOW} 40%, transparent)` },
-    '&.cm-focused .cm-matchingBracket, &.cm-focused .cm-nonmatchingBracket': { backgroundColor: `color-mix(in srgb, ${BLUE} 30%, transparent)`, outline: `1px solid ${BLUE}` },
-    '.cm-activeLine': { backgroundColor: `color-mix(in srgb, ${SURFACE1} 30%, transparent)` },
-    '.cm-selectionMatch': { backgroundColor: `color-mix(in srgb, ${BLUE} 15%, transparent)` },
-  }, { dark: true });
-
-  const catppuccinDarkHighlighting = HighlightStyle.define([
-    { tag: tags.heading1, color: MAUVE, fontWeight: 'bold', fontSize: '1.2em' },
-    { tag: tags.heading2, color: MAUVE, fontWeight: 'bold', fontSize: '1.1em' },
-    { tag: tags.heading3, color: MAUVE, fontWeight: 'bold' },
-    { tag: tags.heading4, color: MAUVE },
-    { tag: tags.heading5, color: MAUVE },
-    { tag: tags.heading6, color: MAUVE },
-    { tag: tags.emphasis, color: YELLOW, fontStyle: 'italic' },
-    { tag: tags.strong, color: PEACH, fontWeight: 'bold' },
-    { tag: tags.strikethrough, textDecoration: 'line-through' },
-    { tag: tags.link, color: BLUE },
-    { tag: tags.url, color: BLUE, textDecoration: 'underline' },
-    { tag: tags.monospace, color: GREEN, fontFamily: 'var(--font-mono)' },
-    { tag: tags.quote, color: SUBTEXT, fontStyle: 'italic' },
-    { tag: tags.meta, color: OVERLAY },
-    { tag: tags.processingInstruction, color: ROSE },
-    { tag: tags.comment, color: OVERLAY, fontStyle: 'italic' },
-    { tag: tags.keyword, color: MAUVE },
-    { tag: tags.string, color: GREEN },
-    { tag: tags.number, color: PEACH },
-    { tag: tags.bool, color: PEACH },
-    { tag: tags.null, color: OVERLAY },
-    { tag: tags.propertyName, color: BLUE },
-    { tag: tags.variableName, color: INK },
-    { tag: tags.operator, color: TEAL },
-    { tag: tags.punctuation, color: OVERLAY },
-    { tag: tags.bracket, color: OVERLAY },
-    { tag: tags.atom, color: PEACH },
-    { tag: tags.content, color: INK },
-    { tag: tags.contentSeparator, color: OVERLAY },
-    { tag: tags.list, color: BLUE },
-  ]);
 
   // ─── Props ─────────────────────────────────────────────────────────
   // No props — documents are global since uteke v0.7.0 (#614).
@@ -159,7 +81,6 @@
   let errorTimeout: ReturnType<typeof setTimeout> | null = null;
   let success = $state('');
   let successTimeout: ReturnType<typeof setTimeout> | null = null;
-  let editorView = $state<EditorView | null>(null);
   let showProps = $state(false);
 
   // Uteke version gate — documents require >= 0.7.0 (#614).
@@ -167,7 +88,6 @@
   let updating = $state(false);
 
   // ─── Bound DOM elements for scroll reset ───────────────────────────
-  let editorContainer: HTMLElement | null = null;
   let previewContainer: HTMLElement | null = null;
 
   // ─── Markdown rendering ────────────────────────────────────────────
@@ -356,10 +276,6 @@
       // selected tree row into view (it may sit below the fold).
       requestAnimationFrame(() => {
         if (previewContainer) previewContainer.scrollTop = 0;
-        if (editorContainer) {
-          const scroller = editorContainer.querySelector('.cm-scroller');
-          if (scroller) scroller.scrollTop = 0;
-        }
         docTreeEl
           ?.querySelector(`[data-doc-id="${CSS.escape(full.id)}"]`)
           ?.scrollIntoView({ block: 'nearest' });
@@ -524,78 +440,6 @@
     }
   }
 
-  // ─── CodeMirror ─────────────────────────────────────────────────
-  function createEditor(container: HTMLElement, content: string) {
-    const state = EditorState.create({
-      doc: content,
-      extensions: [
-        lineNumbers(),
-        highlightActiveLineGutter(),
-        highlightSpecialChars(),
-        history(),
-        foldGutter(),
-        drawSelection(),
-        dropCursor(),
-        EditorState.allowMultipleSelections.of(true),
-        indentOnInput(),
-        bracketMatching(),
-        closeBrackets(),
-        autocompletion(),
-        rectangularSelection(),
-        crosshairCursor(),
-        highlightActiveLine(),
-        highlightSelectionMatches(),
-        syntaxHighlighting(catppuccinDarkHighlighting),
-        catppuccinDarkTheme,
-        markdown({ base: markdownLanguage, codeLanguages: languages }),
-        keymap.of([
-          ...closeBracketsKeymap,
-          ...defaultKeymap,
-          ...searchKeymap,
-          ...historyKeymap,
-          ...foldKeymap,
-          ...completionKeymap,
-          indentWithTab,
-        ]),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
-            editorContent = update.state.doc.toString();
-          }
-        }),
-      ],
-    });
-
-    const view = new EditorView({ state, parent: container });
-    editorView = view;
-  }
-
-  function updateEditor(content: string) {
-    if (editorView) {
-      editorView.dispatch({
-        changes: { from: 0, to: editorView.state.doc.length, insert: content },
-      });
-    }
-  }
-
-  function editorMount(node: HTMLElement) {
-    if (node) {
-      createEditor(node, editorContent);
-    } else if (editorView) {
-      editorView.destroy();
-      editorView = null;
-    }
-  }
-
-  // Watch editorContent changes from outside
-  $effect(() => {
-    if (editorView && (selectedDoc || showNewDoc)) {
-      const current = editorView.state.doc.toString();
-      if (current !== editorContent) {
-        updateEditor(editorContent);
-      }
-    }
-  });
-
   // ─── Handle clicks in markdown preview ─────────────────────────────
   // Internal document links → navigate in-app.
   // External links → open in system browser via Tauri shell plugin.
@@ -694,13 +538,6 @@
       updating = false;
     }
   }
-
-  // Cleanup on destroy
-  $effect(() => {
-    return () => {
-      if (editorView) editorView.destroy();
-    };
-  });
 </script>
 
 <svelte:window
@@ -1517,7 +1354,6 @@
     min-width: 0;
   }
   .editor-container { flex: 1; overflow: hidden; }
-  .editor-container :global(.cm-editor) { height: 100%; }
 
   .preview-pane {
     flex: 1;

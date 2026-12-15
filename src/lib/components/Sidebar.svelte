@@ -2,6 +2,7 @@
   import type { View } from '../ts/types';
   import { utekeServer } from '../ts/ipc';
   import { theme } from '../stores/theme.svelte';
+  import { getConnectionsStore } from '../stores/connections.svelte';
   import { kbdCombo } from '../utils/platform';
   import {
     LayoutDashboard,
@@ -13,6 +14,10 @@
     Plus,
     Sun,
     Moon,
+    Database,
+    Cloud,
+    Server,
+    ChevronUp,
   } from 'lucide-svelte';
 
   interface Props {
@@ -24,6 +29,54 @@
   }
 
   let { activeView, collapsed, onnavigate, onnewmemory, oncollapse }: Props = $props();
+
+  // Backend quick-switch pill (issue #372). Lists connections; one click sets
+  // the primary (which rebuilds the live backend and bumps the capabilities
+  // epoch → active view refetches).
+  const connectionsStore = getConnectionsStore();
+  let switcherOpen = $state(false);
+  let switching = $state<string | null>(null);
+
+  async function switchBackend(id: string) {
+    switching = id;
+    try {
+      await connectionsStore.setPrimary(id);
+      switcherOpen = false;
+    } catch (e) {
+      console.error('switchBackend failed', e);
+    } finally {
+      switching = null;
+    }
+  }
+
+  const primaryConn = $derived(connectionsStore.connections.find((c) => c.is_primary) ?? null);
+
+  /** Host of a connection URL ('' when absent). */
+  function hostOf(url: string): string {
+    return url.replace(/^https?:\/\//, '').split(/[/:]/)[0];
+  }
+
+  function isLocalUrl(url: string): boolean {
+    const host = hostOf(url);
+    return (
+      host === '127.0.0.1' ||
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === ''
+    );
+  }
+
+  /** Managed uteke cloud — the vendor domain, not any user-hosted server. */
+  function isCloudUrl(url: string): boolean {
+    const host = hostOf(url);
+    return host === 'uteke.app' || host.endsWith('.uteke.app');
+  }
+
+  function closeOnOutside(e: MouseEvent) {
+    if (!switcherOpen) return;
+    const t = e.target as HTMLElement;
+    if (!t.closest('.backend-pill') && !t.closest('.backend-switcher')) switcherOpen = false;
+  }
 
   // Uteke server status — always visible in the rail
   let serverOnline = $state(false);
@@ -43,6 +96,7 @@
   // Check on mount + periodically
   $effect(() => {
     checkServer();
+    void connectionsStore.refresh(); // backend pill data
     const interval = setInterval(checkServer, 30_000);
     return () => clearInterval(interval);
   });
@@ -62,6 +116,8 @@
   type IconComp = typeof LayoutDashboard;
   const iconSize = 18;
 </script>
+
+<svelte:window onclick={closeOnOutside} />
 
 <aside class="sidebar" class:collapsed>
   <div class="sidebar-header" class:hidden={collapsed}>
@@ -104,24 +160,67 @@
   </nav>
 
   <div class="nav-bottom">
-    {#if !collapsed}
-      <div class="server-status" class:online={serverOnline} class:offline={!serverOnline}>
-        <span class="status-dot"></span>
-        {#if serverChecking}
-          <span>Connecting...</span>
-        {:else if serverOnline}
-          <span>Semantic Search</span>
-        {:else}
-          <span>uteke-serve offline</span>
+    <!-- Backend pill (issue #372): single row for backend identity + health.
+         Replaces the old server-status row (dedup with the collapsed dot) —
+         health state lives on the dot, details on the tooltip. -->
+    {#if primaryConn}
+      {@const multiple = connectionsStore.connections.length > 1}
+      <div class="backend-wrap">
+        {#if switcherOpen && multiple}
+          <div class="backend-switcher" role="menu" aria-label="Switch backend">
+            {#each connectionsStore.connections as c (c.id)}
+              <button
+                class="backend-option"
+                class:active={c.is_primary}
+                role="menuitem"
+                disabled={switching !== null}
+                onclick={() => switchBackend(c.id)}
+              >
+                <span class="backend-pill-icon">
+                  {#if isLocalUrl(c.url)}
+                    <Database size={13} strokeWidth={1.75} />
+                  {:else if isCloudUrl(c.url)}
+                    <Cloud size={13} strokeWidth={1.75} />
+                  {:else}
+                    <Server size={13} strokeWidth={1.75} />
+                  {/if}
+                </span>
+                <span class="backend-name">{c.name}</span>
+                {#if c.is_primary}
+                  <span class="backend-current">active</span>
+                {:else if switching === c.id}
+                  <span class="backend-current">switching…</span>
+                {/if}
+              </button>
+            {/each}
+          </div>
         {/if}
-      </div>
-    {:else}
-      <div
-        class="server-status-collapsed"
-        class:online={serverOnline}
-        title={serverOnline ? 'Semantic search active' : 'uteke-serve offline'}
-      >
-        <span class="status-dot"></span>
+        <button
+          class="backend-pill"
+          onclick={() => multiple && (switcherOpen = !switcherOpen)}
+          title={`Backend: ${primaryConn.name} · ${serverChecking ? 'checking' : serverOnline ? 'semantic search active' : 'uteke-serve offline'}`}
+          aria-expanded={switcherOpen && multiple}
+          aria-haspopup={multiple ? 'menu' : undefined}
+        >
+          <span class="backend-pill-icon">
+            {#if isLocalUrl(primaryConn.url)}
+              <Database size={14} strokeWidth={1.75} />
+            {:else if isCloudUrl(primaryConn.url)}
+              <Cloud size={14} strokeWidth={1.75} />
+            {:else}
+              <Server size={14} strokeWidth={1.75} />
+            {/if}
+          </span>
+          {#if !collapsed}
+            <span class="backend-pill-label">{primaryConn.name}</span>
+            <span class="status-dot" class:online={serverOnline} title={serverChecking ? 'Checking…' : serverOnline ? 'Semantic search active' : 'uteke-serve offline'}></span>
+            {#if multiple}
+              <ChevronUp size={13} strokeWidth={2} />
+            {/if}
+          {:else}
+            <span class="status-dot" class:online={serverOnline}></span>
+          {/if}
+        </button>
       </div>
     {/if}
 
@@ -283,21 +382,87 @@
     gap: 2px;
   }
 
-  .server-status {
+  /* ─── Backend quick-switch pill (issue #372) ─────────────────────── */
+  .backend-wrap {
+    position: relative;
+    padding: 0 8px;
+  }
+  .backend-pill {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 6px 12px;
-    font-size: 0.75rem;
-    color: var(--text-muted);
+    gap: 8px;
+    width: 100%;
+    padding: 8px 12px;
+    border: none;
+    border-radius: var(--radius-md, 8px);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 0.8rem;
   }
-  .server-status.online { color: var(--green); }
-  .server-status.offline { color: var(--text-muted); }
-  .server-status-collapsed {
+  .backend-pill:hover {
+    background: var(--bg-active, var(--bg-hover));
+    color: var(--text-primary);
+  }
+  .backend-pill-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+  .backend-pill-label {
+    flex: 1;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .backend-switcher {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 8px;
+    right: 8px;
+    z-index: 50;
     display: flex;
-    justify-content: center;
-    padding: 6px 0;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    background: var(--bg-elevated, var(--base));
+    border: 1px solid var(--border, var(--surface0));
+    border-radius: var(--radius-md, 8px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   }
+  .backend-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border: none;
+    border-radius: var(--radius-sm, 6px);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 0.78rem;
+    text-align: left;
+  }
+  .backend-option:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+  .backend-option.active {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+  .backend-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .backend-current {
+    font-size: 0.68rem;
+    opacity: 0.65;
+    flex-shrink: 0;
+  }
+
   /* 20px column so the label lines up with .nav-icon labels (12+20+10). */
   .status-dot {
     width: 20px;
@@ -314,7 +479,8 @@
     border-radius: 50%;
     background: var(--text-muted);
   }
-  .online .status-dot::before {
+  /* Online state via the class on the dot itself. */
+  .status-dot.online::before {
     background: var(--green);
     animation: pulse 2s infinite;
   }
@@ -345,9 +511,12 @@
   /* Rail tiles (collapsed): uniform 36px rounded squares on radius-lg so
      every control reads as the same soft tile. The active view keeps the
      teal tint + accent icon but swaps the wide-mode left bar for a soft
-     shadow — on a 36px tile the inset bar read as a harsh border. */
+     shadow — on a 36px tile the inset bar read as a harsh border. The
+     backend pill joins the tile system so it matches (its inner dot takes
+     the 20px icon column). */
   .sidebar.collapsed .nav-item,
-  .sidebar.collapsed .rail-btn {
+  .sidebar.collapsed .rail-btn,
+  .sidebar.collapsed .backend-pill {
     justify-content: center;
     width: 36px;
     height: 36px;

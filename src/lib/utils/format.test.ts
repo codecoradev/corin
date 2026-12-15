@@ -9,8 +9,10 @@ import {
 } from './format';
 
 describe('formatDate', () => {
+  // Locale-independent: en-US month names regardless of the machine locale
+  // (was locale-dependent and failed on, e.g., ID systems).
   it('formats valid ISO date', () => {
-    const result = formatDate('2025-01-15T10:30:00Z');
+    const result = formatDate('2025-01-15T10:30:00Z', 'en-US');
     expect(result).toMatch(/Jan/);
     expect(result).toMatch(/15/);
     expect(result).toMatch(/2025/);

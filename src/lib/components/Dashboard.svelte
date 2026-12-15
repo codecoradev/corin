@@ -4,6 +4,9 @@
   import { getStats, getNamespaces } from '../stores/cache.svelte';
   import ActivityTimeline from './ActivityTimeline.svelte';
   import { isWebMode } from '../ts/transport';
+  import { authorClass } from '../utils/author';
+  import { relativeTime } from '../utils/format';
+  import { User, Bot, Pin } from 'lucide-svelte';
   import type {
     StatsResponse,
     MemoryEntry,
@@ -110,7 +113,7 @@
       <h2 class="section-title">Overview</h2>
       <div class="overview-card">
         <div class="stats-grid">
-          <div class="stat-card">
+          <div class="stat-card primary">
             <div class="stat-value">{stats?.total_memories ?? 0}</div>
             <div class="stat-label">Memories</div>
           </div>
@@ -160,6 +163,17 @@
               onclick={() => onmemoryclick(m.id)}
               onkeydown={(e) => e.key === 'Enter' && onmemoryclick(m.id)}
             >
+              <div class="memory-head">
+                {#if authorClass(m) === 'human'}
+                  <span class="author-badge human" title="Written by a human"><User size={11} strokeWidth={2.25} /> Human</span>
+                {:else}
+                  <span class="author-badge" title="Written by an agent"><Bot size={11} strokeWidth={2.25} /> Agent</span>
+                {/if}
+                {#if m.pinned}
+                  <span class="card-pin" title="Pinned"><Pin size={11} strokeWidth={2.5} /></span>
+                {/if}
+                {#if m.created_at}<span class="card-time">{relativeTime(m.created_at)}</span>{/if}
+              </div>
               <div class="memory-content">
                 {m.content.slice(0, 120)}
               </div>
@@ -292,6 +306,11 @@
     color: var(--teal);
   }
 
+  /* Single accent metric (Memories) leads the row; the rest stay neutral. */
+  .stat-card:not(.primary) .stat-value {
+    color: var(--text-primary);
+  }
+
   .stat-label {
     font-size: 0.8rem;
     color: var(--text-muted);
@@ -322,13 +341,42 @@
     border-color: var(--accent);
   }
 
+  .memory-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .author-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 7px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-hover);
+    color: var(--text-muted);
+    font-size: 0.68rem;
+    flex-shrink: 0;
+  }
+
+  .author-badge.human {
+    background: var(--color-blue-bg);
+    color: var(--accent);
+  }
+
+  .card-pin { color: var(--accent); display: inline-flex; align-items: center; flex-shrink: 0; }
+  .card-time { margin-left: auto; font-size: 0.7rem; color: var(--text-muted); font-family: var(--font-mono); }
+
   .memory-content {
     font-size: 0.9rem;
     color: var(--text-primary);
     margin-bottom: 6px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-clamp: 2;
   }
 
   .memory-meta {

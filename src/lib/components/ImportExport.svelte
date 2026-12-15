@@ -5,6 +5,8 @@
   import { readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
   import { isWebMode } from '../ts/transport';
   import { parseJsonl, type JsonlPreview } from '../utils/jsonl';
+  import { capabilities } from '../stores/capabilities.svelte';
+  import { AlertTriangle } from 'lucide-svelte';
 
   interface Props {
     namespaces: string[];
@@ -215,6 +217,12 @@
 
   // Web-mode hidden file input
   let fileInput = $state<HTMLInputElement | null>(null);
+
+  // The import gate needs the flags; ensure they are fetched even when no
+  // other mounted component triggered the fetch (Cora review round 6).
+  $effect(() => {
+    void capabilities().refresh();
+  });
 </script>
 
 <input
@@ -275,7 +283,20 @@
 
   <!-- Import -->
   {#if mode === 'import'}
-    {#if importStep === 'pick'}
+    {#if capabilities().caps === null}
+      <div class="gated-banner">
+        <AlertTriangle size={18} strokeWidth={1.75} />
+        <span>Checking backend capabilities…</span>
+      </div>
+    {:else if !capabilities().features?.import}
+      <div class="gated-banner">
+        <AlertTriangle size={18} strokeWidth={1.75} />
+        <span>
+          Import is not available on the connected backend (no import API). Switch to a local uteke
+          connection in Settings → Connections.
+        </span>
+      </div>
+    {:else if importStep === 'pick'}
       <div class="section">
         <h3>Import from file</h3>
         <p class="hint">Supported formats: CorIn JSON export (.json), server JSONL (.jsonl), Obsidian-compatible Markdown (.md)</p>
@@ -382,6 +403,17 @@
 </div>
 
 <style>
+  .gated-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.85rem 1rem;
+    background: var(--surface-raised, rgba(250, 179, 135, 0.08));
+    border: 1px solid var(--border-strong, rgba(250, 179, 135, 0.25));
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+  }
   .import-export {
     padding: 4px 0;
   }

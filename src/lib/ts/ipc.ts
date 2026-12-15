@@ -268,7 +268,23 @@ export const connection = {
   setPrimary: (id: string) => call<void>('set_primary_connection', { id }),
   reconnect: (id: string) => call<HealthInfo>('reconnect_connection', { id }),
   disconnect: () => call<void>('disconnect_connection'),
+  /** Feature flags of the ACTIVE backend (route-table discovery, cached). */
+  backendCapabilities: () => call<BackendCapabilities>('backend_capabilities'),
+  /** Feature flags of one connection by id (uncached). */
+  capabilities: (id: string) => call<BackendCapabilities>('connection_capabilities', { id }),
 };
+
+// BackendCapabilities — shape mirrors Rust `connections::BackendCapabilities`.
+export interface BackendCapabilities {
+  graph: boolean;
+  dream: boolean;
+  lifecycle: boolean;
+  orphans: boolean;
+  import: boolean;
+  consolidate: boolean;
+  reachable: boolean;
+  unauthorized: boolean;
+}
 
 // Document Engine (#137) — uteke-serve /doc/* API
 //

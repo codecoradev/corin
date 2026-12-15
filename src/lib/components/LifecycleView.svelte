@@ -15,6 +15,7 @@
     DeprecatedMemoryInfo,
   } from '../ts/types';
   import ConsolidatePanel from './ConsolidatePanel.svelte';
+  import { capabilities } from '../stores/capabilities.svelte';
   import {
     HeartPulse,
     RefreshCw,
@@ -88,6 +89,10 @@
   // Load on mount + reload when namespace changes
   $effect(() => {
     namespace;
+    // Gate correctness depends on the flags being fetched; this component
+    // renders its own lifecycle gate so it must not depend on another
+    // caller to have triggered the fetch (Cora review round 5).
+    void capabilities().refresh();
     loadData();
   });
 
@@ -164,7 +169,16 @@
     </div>
   </header>
 
-  {#if loading}
+  {#if capabilities().caps && !capabilities().features?.lifecycle}
+    <div class="gated-banner">
+      <AlertTriangle size={18} strokeWidth={1.75} />
+      <span>
+        Lifecycle tools are not available on the connected backend{capabilities().caps?.unauthorized
+          ? ' (request unauthorized — check your token)'
+          : ' (no lifecycle API)'}. Switch to a local uteke connection in Settings → Connections.
+      </span>
+    </div>
+  {:else if loading}
     <div class="loading-state">
       <Spinner />
       <p>Loading lifecycle status…</p>
@@ -391,6 +405,18 @@
     border: 1px solid rgba(243, 139, 168, 0.25);
     border-radius: var(--radius-md);
     color: var(--color-red);
+    font-size: 0.85rem;
+  }
+
+  .gated-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.85rem 1rem;
+    background: var(--surface-raised, rgba(250, 179, 135, 0.08));
+    border: 1px solid var(--border-strong, rgba(250, 179, 135, 0.25));
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
     font-size: 0.85rem;
   }
 

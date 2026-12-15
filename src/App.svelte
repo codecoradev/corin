@@ -24,6 +24,7 @@
   import CommandPalette from './lib/components/CommandPalette.svelte';
   import UpgradePrompt from './lib/components/UpgradePrompt.svelte';
   import { isWebMode } from './lib/ts/transport';
+  import { capabilities } from './lib/stores/capabilities.svelte';
 
   // App state
   let dataDirInitialized = $state(false);
@@ -52,6 +53,12 @@
   let editorMemory = $state<MemoryEntry | null>(null);
   let searchQuery = $state<string | null>(null);
   let refreshKey = $state(0);
+  // Backend switched (primary change / reconnect / disconnect) — remount the
+  // active view so its data refetches from the new backend immediately
+  // instead of showing the previous backend's rows until manual navigation.
+  // Derived (not an effect writing state): `refreshKey++` inside $effect
+  // read+writes the same signal → effect_update_depth_exceeded loop (#371).
+  const viewEpoch = $derived(capabilities().epoch);
 
   async function initDataDir() {
     try {
@@ -218,6 +225,7 @@
     if (initial) activeView = initial;
     handleViewportChange();
     initDataDir();
+    void capabilities().refresh(); // feature flags for the initial backend
     return () => {
       window.removeEventListener('keydown', handleKeydown);
       window.removeEventListener('hashchange', handleHashChange);
@@ -253,7 +261,7 @@
     -->
     <main class="main-content">
       <UpgradePrompt />
-      {#key activeView}
+      {#key [activeView, viewEpoch]}
         <div class="view-container" transition:fadeQuick>
           {#if activeView === 'dashboard'}
             {#key refreshKey}

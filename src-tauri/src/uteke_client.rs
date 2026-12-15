@@ -358,6 +358,52 @@ impl UtekeClient {
             .map(|s| s.to_string())
     }
 
+    /// Health with HTTP status preserved — distinguishes unauthorized (bad or
+    /// expired token) from unreachable (server down / wrong URL).
+    pub async fn health_status(&self) -> (bool, Option<u16>) {
+        match self
+            .authed(self.client.get(format!("{}/health", self.base_url)))
+            .send()
+            .await
+        {
+            Ok(r) => {
+                let status = r.status().as_u16();
+                (r.status().is_success(), Some(status))
+            }
+            Err(_) => (false, None),
+        }
+    }
+
+    /// Fetch the server's machine-readable route table (`GET /routes`).
+    ///
+    /// Both uteke OSS and uteke-cloud expose it; the set of paths differs,
+    /// which is exactly what per-connection capability discovery needs.
+    /// Error is status-typed so callers never sniff free-form text (a URL
+    /// containing "4043" must not read as HTTP 403): `unauthorized:<code>`,
+    /// `not-found:<code>`, `http:<code>`, `request failed: …`.
+    pub async fn routes(&self) -> Result<Vec<String>, String> {
+        #[derive(serde::Deserialize)]
+        struct RouteEntry {
+            path: String,
+        }
+        let resp = self
+            .authed(self.client.get(format!("{}/routes", self.base_url)))
+            .send()
+            .await
+            .map_err(|e| format!("routes: request failed: {e}"))?;
+        let status = resp.status();
+        if !status.is_success() {
+            let code = status.as_u16();
+            return Err(match code {
+                401 | 403 => format!("routes: unauthorized:{code}"),
+                404 => format!("routes: not-found:{code}"),
+                other => format!("routes: http:{other}"),
+            });
+        }
+        let entries: Vec<RouteEntry> = Self::json_checked(resp, "routes").await?;
+        Ok(entries.into_iter().map(|e| e.path).collect())
+    }
+
     /// Semantic recall (vector + FTS5 hybrid search via RRF).
     pub async fn recall(
         &self,
