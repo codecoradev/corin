@@ -89,6 +89,10 @@
   // Load on mount + reload when namespace changes
   $effect(() => {
     namespace;
+    // Gate correctness depends on the flags being fetched; this component
+    // renders its own lifecycle gate so it must not depend on another
+    // caller to have triggered the fetch (Cora review round 5).
+    void capabilities().refresh();
     loadData();
   });
 

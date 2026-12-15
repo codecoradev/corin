@@ -76,8 +76,11 @@ export function getCapabilitiesStore(): CapabilitiesStore {
         // Only the newest forced fetch may write state.
         if (fetchId === fetchSeq) {
           caps = next;
-          fetchedAt = Date.now();
+          // A fresh attempt — success or not — clears the stale failure
+          // banner; bumpEpoch's immediate retry previously kept "Could not
+          // reach the backend" up through the whole retry (Cora round 5).
           failed = false;
+          fetchedAt = Date.now();
         }
         return next;
       })

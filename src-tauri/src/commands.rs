@@ -2792,8 +2792,16 @@ pub async fn backend_capabilities(
     // stale result instead of caching it for the new backend.
     let gen_after = s.backend_caps_gen;
     if gen_after == gen_before {
-        let cache = s.backend_caps.get_or_insert_with(Default::default);
-        cache.put(caps.clone());
+        // Only healthy results are cacheable. Degraded states (unreachable,
+        // unauthorized) are transient — a server that comes up or a token the
+        // user just fixed must take effect immediately, not after the 60s TTL
+        // (Cora review round 5, PR #374).
+        if caps.reachable && !caps.unauthorized {
+            let cache = s.backend_caps.get_or_insert_with(Default::default);
+            cache.put(caps.clone());
+        } else if let Some(cache) = s.backend_caps.as_mut() {
+            cache.invalidate();
+        }
     }
     Ok(caps)
 }
